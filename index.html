@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Cassa Festa</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --card: #ffffff; --text: #111827; --muted: #6b7280; --border: #e5e7eb;
+    --accent: #2563eb; --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+    --ko: #b91c1c; --ko-bg: #fee2e2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17; --card: #161b26; --text: #f3f4f6; --muted: #9ca3af; --border: #273041;
+      --accent: #60a5fa; --ok: #4ade80; --ok-bg: #12301f; --warn: #fbbf24; --warn-bg: #3a2c0b;
+      --ko: #f87171; --ko-bg: #3b1515;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 10px 16px; }
+  header h1 { margin: 0 0 8px; font-size: 18px; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { flex: 1; }
+  main { padding: 12px 16px 80px; max-width: 640px; margin: 0 auto; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { border: 1px solid var(--border); background: var(--card); padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+  button.danger { color: var(--ko); }
+  input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  textarea { min-height: 120px; }
+  #q { font-size: 22px; padding: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin: 10px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 0; }
+  .tel { overflow-wrap: anywhere; }
+  .tel { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 14px; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-warn { background: var(--warn-bg); color: var(--warn); }
+  .b-ko { background: var(--ko-bg); color: var(--ko); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 8px 0 4px; }
+  h2 { font-size: 16px; margin: 18px 0 6px; }
+  .hidden { display: none !important; }
+  dialog { border: none; border-radius: 16px; padding: 16px; width: min(94vw, 460px); background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+           padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎉 Cassa Festa</h1>
+  <div class="tabs">
+    <button id="tab-ingresso" class="on">Ingresso</button>
+    <button id="tab-gestione">Gestione</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== INGRESSO ===================== -->
+  <section id="v-ingresso">
+    <div class="stats" id="stats"></div>
+    <label for="q">Cerca numero (anche solo le ultime cifre) o nome</label>
+    <input id="q" type="search" inputmode="search" autocomplete="off" placeholder="es. 4567 oppure Marco">
+    <div class="row" style="margin-top:8px">
+      <select id="filtro">
+        <option value="tutti">Tutti</option>
+        <option value="dapagare">Solo chi deve ancora pagare</option>
+        <option value="pagati">Solo chi ha pagato</option>
+      </select>
+    </div>
+    <div id="risultati"></div>
+    <button id="btn-nuovo-ingresso" class="hidden" style="width:100%">+ Aggiungi questo numero alla lista</button>
+  </section>
+
+  <!-- ===================== GESTIONE ===================== -->
+  <section id="v-gestione" class="hidden">
+    <h2>Prezzo a persona</h2>
+    <div class="row">
+      <input id="prezzo" type="number" min="0" step="0.5" inputmode="decimal">
+      <span style="flex:0">€</span>
+    </div>
+
+    <h2>Importa numeri</h2>
+    <p class="muted">Incolla un numero per riga. Puoi aggiungere un nome e/o quanto ha già pagato sull'IBAN separati da virgola o punto e virgola:<br>
+      <code>333 1234567</code><br><code>3401112223, Marco</code><br><code>+39 347 9998887; Giulia; 20</code></p>
+    <textarea id="import-testo" placeholder="Incolla qui i numeri…"></textarea>
+    <button id="btn-importa" class="primary" style="width:100%;margin-top:8px">Aggiungi alla lista</button>
+
+    <h2>Condividi con chi sta all'ingresso</h2>
+    <p class="muted">Genera un link che contiene tutta la lista: mandalo su WhatsApp, chi lo apre si ritrova i dati sul suo telefono.
+      Se poi segni altri pagamenti, rimandagli il link aggiornato.</p>
+    <div class="row">
+      <button id="btn-link" class="primary">Copia / condividi link</button>
+    </div>
+
+    <h2>Backup</h2>
+    <div class="row">
+      <button id="btn-export-json">Scarica backup</button>
+      <button id="btn-import-json">Carica backup</button>
+      <button id="btn-export-csv">Esporta CSV</button>
+    </div>
+    <input id="file-json" type="file" accept=".json,application/json" class="hidden">
+
+    <h2>Zona pericolosa</h2>
+    <button id="btn-reset" class="danger" style="width:100%">Cancella tutti i dati</button>
+  </section>
+</main>
+
+<!-- Scheda ospite -->
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <div class="tel" id="d-tel"></div>
+    <div id="d-stato" style="margin:6px 0 10px"></div>
+    <label for="d-nome">Nome (facoltativo)</label>
+    <input id="d-nome" autocomplete="off">
+    <div class="row">
+      <div><label for="d-iban">Pagato con bonifico €</label><input id="d-iban" type="number" min="0" step="0.5" inputmode="decimal"></div>
+      <div><label for="d-cassa">Pagato in contanti €</label><input id="d-cassa" type="number" min="0" step="0.5" inputmode="decimal"></div>
+    </div>
+    <label for="d-quota">Quota dovuta € (vuoto = prezzo standard)</label>
+    <input id="d-quota" type="number" min="0" step="0.5" inputmode="decimal">
+    <label for="d-note">Note</label>
+    <input id="d-note" autocomplete="off">
+    <div class="row" style="margin-top:14px">
+      <button value="cancel" formnovalidate>Chiudi</button>
+      <button id="d-salva" value="save" class="primary">Salva</button>
+    </div>
+    <button id="d-elimina" type="button" class="danger" style="width:100%;margin-top:8px">Elimina dalla lista</button>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const KEY = 'cassa-festa-v1';
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- stato ----------
+  let S = load();
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) { const s = JSON.parse(raw); if (s && Array.isArray(s.ospiti)) return s; }
+    } catch (e) {}
+    return { prezzo: 20, ospiti: [] };
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); }
+    catch (e) { toast('⚠️ Impossibile salvare sul telefono'); }
+  }
+
+  // ---------- utilità ----------
+  function normTel(t) {
+    let d = String(t || '').replace(/\D/g, '');
+    if (d.startsWith('0039')) d = d.slice(4);
+    else if (d.startsWith('39') && d.length >= 11) d = d.slice(2);
+    return d;
+  }
+  function fmtTel(d) {
+    if (d.length === 10) return d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6);
+    return d;
+  }
+  const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
+  const eur = (n) => (Math.round(n * 100) / 100).toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dovuto = (o) => (o.quota != null && o.quota !== '' ? Number(o.quota) : Number(S.prezzo) || 0);
+  const pagato = (o) => (Number(o.iban) || 0) + (Number(o.cassa) || 0);
+  const resto = (o) => Math.max(0, dovuto(o) - pagato(o));
+  function stato(o) {
+    const r = resto(o), p = pagato(o);
+    if (r <= 0) return { cls: 'b-ok', txt: '✅ PAGATO' };
+    if (p > 0) return { cls: 'b-warn', txt: '🟡 Mancano ' + eur(r) };
+    return { cls: 'b-ko', txt: '❌ Deve ' + eur(r) };
+  }
+  function trova(tel) { return S.ospiti.find((o) => o.tel === tel); }
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // ---------- tab ----------
+  function tab(name) {
+    $('v-ingresso').classList.toggle('hidden', name !== 'ingresso');
+    $('v-gestione').classList.toggle('hidden', name !== 'gestione');
+    $('tab-ingresso').classList.toggle('on', name === 'ingresso');
+    $('tab-gestione').classList.toggle('on', name === 'gestione');
+    if (name === 'ingresso') render();
+  }
+  $('tab-ingresso').onclick = () => tab('ingresso');
+  $('tab-gestione').onclick = () => tab('gestione');
+
+  // ---------- ingresso ----------
+  function render() {
+    const tot = S.ospiti.length;
+    const ok = S.ospiti.filter((o) => resto(o) <= 0).length;
+    const incassato = S.ospiti.reduce((a, o) => a + pagato(o), 0);
+    $('stats').innerHTML =
+      `<div class="stat"><b>${tot}</b><span class="muted">in lista</span></div>` +
+      `<div class="stat"><b>${ok}</b><span class="muted">pagati</span></div>` +
+      `<div class="stat"><b>${eur(incassato)}</b><span class="muted">incassati</span></div>`;
+
+    const q = $('q').value.trim();
+    const qd = normTel(q);
+    const qt = q.toLowerCase();
+    const f = $('filtro').value;
+    let lista = S.ospiti.filter((o) => {
+      if (f === 'dapagare' && resto(o) <= 0) return false;
+      if (f === 'pagati' && resto(o) > 0) return false;
+      if (!q) return true;
+      if (qd && o.tel.includes(qd)) return true;
+      return /[a-z]/i.test(q) && (o.nome || '').toLowerCase().includes(qt);
+    });
+    lista.sort((a, b) => (a.nome || a.tel).localeCompare(b.nome || b.tel));
+
+    const max = 60;
+    let html = '';
+    if (!tot) html = '<p class="muted">La lista è vuota. Vai su <b>Gestione</b> per importare i numeri.</p>';
+    else if (!lista.length) html = '<p class="muted">Nessuno trovato.</p>';
+    for (const o of lista.slice(0, max)) {
+      const s = stato(o);
+      const r = resto(o);
+      html += `<div class="card" data-tel="${esc(o.tel)}">
+        <div class="row"><div><div class="tel">${esc(fmtTel(o.tel))}</div>
+          ${o.nome ? `<div>${esc(o.nome)}</div>` : ''}</div>
+          <div style="flex:none;white-space:nowrap"><span class="badge ${s.cls}">${s.txt}</span></div></div>
+        <div class="muted" style="margin-top:4px">Bonifico: ${eur(o.iban || 0)} · Contanti: ${eur(o.cassa || 0)} · Quota: ${eur(dovuto(o))}${o.note ? ' · ' + esc(o.note) : ''}</div>
+        <div class="row" style="margin-top:8px">
+          ${r > 0 ? `<button class="primary" data-act="incassa">💶 Incassa ${eur(r)}</button>` : ''}
+          <button data-act="apri">Modifica</button>
+        </div></div>`;
+    }
+    if (lista.length > max) html += `<p class="muted">…e altri ${lista.length - max}. Scrivi più cifre per restringere.</p>`;
+    $('risultati').innerHTML = html;
+
+    const nuovo = $('btn-nuovo-ingresso');
+    const puoAggiungere = qd.length >= 9 && !trova(qd);
+    nuovo.classList.toggle('hidden', !puoAggiungere);
+    if (puoAggiungere) nuovo.textContent = '+ Aggiungi ' + fmtTel(qd) + ' alla lista';
+  }
+
+  $('q').addEventListener('input', render);
+  $('filtro').addEventListener('change', render);
+  $('risultati').addEventListener('click', (e) => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    const tel = btn.closest('.card').dataset.tel;
+    const o = trova(tel); if (!o) return;
+    if (btn.dataset.act === 'incassa') {
+      const r = resto(o);
+      if (!confirm(`Confermi di aver ricevuto ${eur(r)} in contanti da ${fmtTel(o.tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
+      o.cassa = (Number(o.cassa) || 0) + r;
+      o.ts = Date.now();
+      save(); render(); toast('Incassati ' + eur(r));
+    } else apri(o);
+  });
+  $('btn-nuovo-ingresso').onclick = () => {
+    const tel = normTel($('q').value);
+    if (!tel || trova(tel)) return;
+    const o = { tel, nome: '', iban: 0, cassa: 0, quota: null, note: 'aggiunto all\'ingresso', ts: Date.now() };
+    S.ospiti.push(o); save(); render(); apri(o);
+  };
+
+  // ---------- scheda ----------
+  let corrente = null;
+  function apri(o) {
+    corrente = o;
+    $('d-tel').textContent = fmtTel(o.tel);
+    const s = stato(o);
+    $('d-stato').innerHTML = `<span class="badge ${s.cls}">${s.txt}</span>`;
+    $('d-nome').value = o.nome || '';
+    $('d-iban').value = o.iban || '';
+    $('d-cassa').value = o.cassa || '';
+    $('d-quota').value = o.quota ?? '';
+    $('d-note').value = o.note || '';
+    $('dlg').showModal();
+  }
+  $('dlg').addEventListener('close', () => {
+    if ($('dlg').returnValue === 'save' && corrente) {
+      corrente.nome = $('d-nome').value.trim();
+      corrente.iban = num($('d-iban').value);
+      corrente.cassa = num($('d-cassa').value);
+      const qv = $('d-quota').value.trim();
+      corrente.quota = qv === '' ? null : num(qv);
+      corrente.note = $('d-note').value.trim();
+      corrente.ts = Date.now();
+      save(); toast('Salvato');
+    }
+    corrente = null; render();
+  });
+  $('d-elimina').onclick = () => {
+    if (!corrente || !confirm('Eliminare ' + fmtTel(corrente.tel) + ' dalla lista?')) return;
+    S.ospiti = S.ospiti.filter((o) => o !== corrente);
+    corrente = null; save(); $('dlg').close('cancel');
+  };
+
+  // ---------- gestione ----------
+  $('prezzo').value = S.prezzo;
+  $('prezzo').addEventListener('change', () => { S.prezzo = num($('prezzo').value); save(); toast('Prezzo aggiornato'); });
+
+  $('btn-importa').onclick = () => {
+    let nuovi = 0, aggiornati = 0, scartate = 0;
+    for (const riga of $('import-testo').value.split(/\r?\n/)) {
+      if (!riga.trim()) continue;
+      const parti = riga.split(/[;,\t]/).map((p) => p.trim());
+      const tel = normTel(parti[0]);
+      if (tel.length < 6) { scartate++; continue; }
+      const nome = parti[1] || '';
+      const iban = parti[2] ? num(parti[2]) : 0;
+      const o = trova(tel);
+      if (o) {
+        if (nome && !o.nome) o.nome = nome;
+        if (iban) o.iban = iban;
+        aggiornati++;
+      } else {
+        S.ospiti.push({ tel, nome, iban, cassa: 0, quota: null, note: '', ts: Date.now() });
+        nuovi++;
+      }
+    }
+    save();
+    $('import-testo').value = '';
+    toast(`${nuovi} nuovi, ${aggiornati} già presenti${scartate ? ', ' + scartate + ' righe scartate' : ''}`);
+  };
+
+  // link condivisibile: i dati viaggiano nel # dell'indirizzo (non vengono mandati a nessun server)
+  function b64(str) { return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); return decodeURIComponent(escape(atob(s))); }
+  function compatto() {
+    // formato compatto: [prezzo, [[tel, nome, iban, cassa, quota, note], ...]]
+    return JSON.stringify([S.prezzo, S.ospiti.map((o) => [o.tel, o.nome || '', o.iban || 0, o.cassa || 0, o.quota ?? null, o.note || ''])]);
+  }
+  function daCompatto(txt) {
+    const [prezzo, arr] = JSON.parse(txt);
+    return { prezzo, ospiti: arr.map(([tel, nome, iban, cassa, quota, note]) => ({ tel, nome, iban, cassa, quota, note, ts: Date.now() })) };
+  }
+  $('btn-link').onclick = async () => {
+    const url = location.href.split('#')[0] + '#d=' + b64(compatto());
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Lista festa', url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast('Link copiato: incollalo su WhatsApp'); }
+    catch (e) { prompt('Copia questo link:', url); }
+  };
+
+  function applicaImport(nuovo) {
+    if (S.ospiti.length && !confirm(`Caricare la lista ricevuta (${nuovo.ospiti.length} persone)?\nSostituirà quella presente su questo telefono (${S.ospiti.length} persone).`)) return false;
+    S = nuovo; save(); $('prezzo').value = S.prezzo; render(); toast('Lista caricata: ' + S.ospiti.length + ' persone');
+    return true;
+  }
+  function leggiHash() {
+    const m = location.hash.match(/^#d=(.+)$/);
+    if (!m) return;
+    try { applicaImport(daCompatto(unb64(m[1]))); }
+    catch (e) { alert('Il link non è valido o è incompleto.'); }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  function scarica(nome, contenuto, tipo) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
+    a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $('btn-export-json').onclick = () => scarica('festa-backup.json', JSON.stringify(S, null, 1), 'application/json');
+  $('btn-import-json').onclick = () => $('file-json').click();
+  $('file-json').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const s = JSON.parse(await f.text());
+      if (!s || !Array.isArray(s.ospiti)) throw 0;
+      applicaImport(s);
+    } catch (err) { alert('File non valido'); }
+    e.target.value = '';
+  };
+  $('btn-export-csv').onclick = () => {
+    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const righe = [['Telefono', 'Nome', 'Bonifico', 'Contanti', 'Quota', 'Resta da pagare', 'Note'].join(';')];
+    for (const o of S.ospiti) righe.push([q(o.tel), q(o.nome), o.iban || 0, o.cassa || 0, dovuto(o), resto(o), q(o.note)].join(';'));
+    scarica('festa.csv', '﻿' + righe.join('\n'), 'text/csv');
+  };
+  $('btn-reset').onclick = () => {
+    if (!confirm('Cancellare TUTTI i dati da questo telefono?')) return;
+    S = { prezzo: S.prezzo, ospiti: [] }; save(); render(); toast('Dati cancellati');
+  };
+
+  window.addEventListener('hashchange', leggiHash);
+  leggiHash();
+  render();
+})();
+</script>
+</body>
+</html>
