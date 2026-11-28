@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ruota della Fortuna</title>
+<style>
+  :root {
+    --bg1: #1e1b4b;
+    --bg2: #312e81;
+    --text: #ffffff;
+    --accent: #facc15;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at 50% 30%, var(--bg2), var(--bg1));
+    color: var(--text);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100%; padding: 16px; overflow-x: hidden; user-select: none;
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(26px, 7vw, 42px); letter-spacing: .5px; text-align: center; }
+  .sub { margin: 0 0 22px; opacity: .75; font-size: 15px; text-align: center; }
+  .wrap { position: relative; width: min(88vw, 440px); aspect-ratio: 1; }
+  canvas { width: 100%; height: 100%; display: block; border-radius: 50%;
+           box-shadow: 0 0 0 8px #fff2, 0 18px 50px #0008; }
+  .pointer {
+    position: absolute; top: -14px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; z-index: 3;
+    border-left: 20px solid transparent; border-right: 20px solid transparent;
+    border-top: 38px solid var(--accent);
+    filter: drop-shadow(0 4px 4px #0007);
+  }
+  /* Centro della ruota: è anche il tasto segreto */
+  .hub {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 18%; aspect-ratio: 1; border-radius: 50%; z-index: 2; cursor: default;
+    background: radial-gradient(circle at 35% 30%, #fff, #d4d4d8 60%, #a1a1aa);
+    box-shadow: 0 3px 10px #0007, inset 0 -3px 6px #0003;
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(14px, 4vw, 22px); color: #6366f1; border: none; padding: 0;
+  }
+  .hub:active { transform: translate(-50%, -50%); }
+  #spin {
+    margin-top: 28px; font-size: 22px; font-weight: 800; letter-spacing: 1px;
+    padding: 16px 52px; border-radius: 999px; border: none; cursor: pointer;
+    background: linear-gradient(180deg, #fde047, #f59e0b); color: #1e1b4b;
+    box-shadow: 0 6px 0 #b45309, 0 10px 24px #0006; transition: transform .08s;
+  }
+  #spin:active { transform: translateY(4px); box-shadow: 0 2px 0 #b45309, 0 6px 14px #0006; }
+  #spin:disabled { filter: grayscale(.5) brightness(.85); cursor: not-allowed; }
+  .overlay {
+    position: fixed; inset: 0; background: #000a; display: none;
+    align-items: center; justify-content: center; z-index: 10; padding: 16px;
+  }
+  .overlay.show { display: flex; }
+  .card {
+    background: #fff; color: #1e1b4b; border-radius: 22px; padding: 28px 36px;
+    text-align: center; max-width: 360px; width: 100%;
+    animation: pop .35s cubic-bezier(.2,1.6,.4,1);
+  }
+  .card small { text-transform: uppercase; letter-spacing: 2px; opacity: .6; font-weight: 700; }
+  .card .name { font-size: 44px; font-weight: 900; margin: 8px 0 18px; }
+  .card button {
+    font-size: 17px; font-weight: 700; padding: 10px 30px; border-radius: 999px; border: none;
+    background: #4f46e5; color: #fff; cursor: pointer;
+  }
+  @keyframes pop { from { transform: scale(.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .confetti { position: fixed; top: -12px; width: 9px; height: 14px; z-index: 11; pointer-events: none;
+              animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+</style>
+</head>
+<body>
+  <h1>🎡 Ruota della Fortuna</h1>
+  <p class="sub">Chi sarà interrogato oggi?</p>
+
+  <div class="wrap">
+    <div class="pointer"></div>
+    <canvas id="wheel" width="880" height="880"></canvas>
+    <button class="hub" id="hub" aria-label="centro">★</button>
+  </div>
+
+  <button id="spin">GIRA!</button>
+
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <small>Estratto</small>
+      <div class="name" id="winner"></div>
+      <button id="ok">OK</button>
+    </div>
+  </div>
+
+<script>
+  const NAMES  = ["Plesca", "Marchetto", "Sara"];
+  const COLORS = ["#ef4444", "#3b82f6", "#22c55e"];
+  const RIGGED_NAME = "Plesca";
+
+  const canvas = document.getElementById("wheel");
+  const ctx = canvas.getContext("2d");
+  const spinBtn = document.getElementById("spin");
+  const hub = document.getElementById("hub");
+  const overlay = document.getElementById("overlay");
+  const winnerEl = document.getElementById("winner");
+
+  const N = NAMES.length;
+  const SEG = 360 / N;
+  let rotation = 0;          // gradi, in senso orario
+  let spinning = false;
+  let rigged = false;        // modalità segreta
+
+  function drawWheel() {
+    const W = canvas.width, c = W / 2, r = c - 6;
+    ctx.clearRect(0, 0, W, W);
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(rotation * Math.PI / 180);
+    for (let i = 0; i < N; i++) {
+      const a0 = (-90 + i * SEG) * Math.PI / 180;
+      const a1 = (-90 + (i + 1) * SEG) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, a0, a1);
+      ctx.closePath();
+      ctx.fillStyle = COLORS[i % COLORS.length];
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+
+      // testo
+      ctx.save();
+      ctx.rotate((a0 + a1) / 2);
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 64px system-ui, sans-serif";
+      ctx.shadowColor = "rgba(0,0,0,.35)";
+      ctx.shadowBlur = 8;
+      ctx.fillText(NAMES[i], r - 40, 0);
+      ctx.restore();
+    }
+    // pioli sul bordo
+    for (let k = 0; k < 24; k++) {
+      const a = (k * 15) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * (r - 14), Math.sin(a) * (r - 14), 7, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // --- suono "tic" ---
+  let audio;
+  function tick() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "square"; o.frequency.value = 900;
+      g.gain.setValueAtTime(0.06, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.04);
+      o.connect(g).connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.05);
+    } catch (e) {}
+  }
+
+  function easeOut(t) { return 1 - Math.pow(1 - t, 4); }
+
+  function spin() {
+    if (spinning) return;
+    spinning = true;
+    spinBtn.disabled = true;
+
+    // scegli il vincitore
+    const idx = rigged ? NAMES.indexOf(RIGGED_NAME) : Math.floor(Math.random() * N);
+
+    // punto casuale dentro lo spicchio (lontano dai bordi, così sembra naturale)
+    const margin = SEG * 0.12;
+    const offset = margin + Math.random() * (SEG - 2 * margin);
+    const targetAngle = idx * SEG + offset;              // angolo della ruota sotto la freccia
+    const wanted = (360 - targetAngle) % 360;            // rotazione finale mod 360
+    const current = ((rotation % 360) + 360) % 360;
+    let delta = wanted - current;
+    if (delta < 0) delta += 360;
+    const spins = 5 + Math.floor(Math.random() * 3);     // 5-7 giri completi
+    const start = rotation;
+    const total = spins * 360 + delta;
+    const duration = 5200 + Math.random() * 1200;
+    const t0 = performance.now();
+    let lastPeg = Math.floor(start / 15);
+
+    function frame(now) {
+      const t = Math.min(1, (now - t0) / duration);
+      rotation = start + total * easeOut(t);
+      const peg = Math.floor(rotation / 15);
+      if (peg !== lastPeg) { tick(); lastPeg = peg; }
+      drawWheel();
+      if (t < 1) requestAnimationFrame(frame);
+      else finish(idx);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function finish(idx) {
+    spinning = false;
+    spinBtn.disabled = false;
+    winnerEl.textContent = NAMES[idx];
+    winnerEl.style.color = COLORS[idx];
+    overlay.classList.add("show");
+    confetti();
+  }
+
+  function confetti() {
+    const cols = ["#ef4444", "#3b82f6", "#22c55e", "#facc15", "#a855f7", "#ec4899"];
+    for (let i = 0; i < 70; i++) {
+      const d = document.createElement("div");
+      d.className = "confetti";
+      d.style.left = Math.random() * 100 + "vw";
+      d.style.background = cols[i % cols.length];
+      d.style.animationDuration = 1.8 + Math.random() * 1.8 + "s";
+      d.style.animationDelay = Math.random() * 0.4 + "s";
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), 4500);
+    }
+  }
+
+  // --- TASTO SEGRETO: tocca la stellina al centro della ruota ---
+  // ★ = modalità normale   ✦ = modalità truccata (esce sempre Plesca)
+  hub.addEventListener("click", (e) => {
+    e.preventDefault();
+    rigged = !rigged;
+    hub.textContent = rigged ? "✦" : "★";
+    if (navigator.vibrate) navigator.vibrate(rigged ? 40 : [20, 60, 20]);
+  });
+  // scorciatoia da tastiera (PC): tasto P
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "p" || e.key === "P") hub.click();
+    if ((e.key === " " || e.key === "Enter") && !overlay.classList.contains("show")) { e.preventDefault(); spin(); }
+  });
+
+  spinBtn.addEventListener("click", spin);
+  document.getElementById("ok").addEventListener("click", () => overlay.classList.remove("show"));
+
+  drawWheel();
+</script>
+</body>
+</html>
