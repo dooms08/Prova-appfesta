@@ -29,7 +29,11 @@ Dopo un minuto l'app è su `https://<utente>.github.io/<repository>/`.
 ## 3. Usare l'app
 1. Al primo avvio ognuno scrive il **proprio nome o soprannome** (si può cambiare toccando 👤 in alto).
 2. **Gestione** → incolla l'indirizzo del database → **Crea festa online** (lo fa solo l'organizzatore).
-3. **Aggiungi numeri**: incolla qualsiasi testo che contiene numeri, oppure carica un file
+3. **Dal sondaggio WhatsApp**: apri il sondaggio → Visualizza voti → fai gli screenshot della lista del Sì
+   (anche sovrapposti) → Gestione → **📷 Carica screenshot** e selezionali tutti. L'app legge i numeri dalle immagini
+   (direttamente sul telefono, le foto non vengono mandate da nessuna parte) e ti fa controllare l'elenco.
+   Chi è salvato in rubrica compare su WhatsApp solo col nome: quelli vanno aggiunti a mano.
+   **Aggiungi numeri**: incolla qualsiasi testo che contiene numeri, oppure carica un file
    (contatti `.vcf`, chat WhatsApp `.txt`, Excel salvato come `.csv`; su Android c'è anche **Dalla rubrica**).
    L'app mostra i numeri trovati e scegli quali aggiungere.
 4. **Condividi link** e mandalo su WhatsApp a chi deve usare l'app: chi lo apre è collegato alla stessa lista.

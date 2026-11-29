@@ -155,7 +155,16 @@
     <p class="muted" id="prezzi-info"></p>
 
     <h2>📥 Aggiungi numeri</h2>
-    <p class="muted">Incolla <b>qualsiasi testo</b> che contiene numeri di telefono (una lista, messaggi, una chat copiata…)
+    <div class="card">
+      <b>📷 Dal sondaggio WhatsApp</b>
+      <p class="muted" style="margin:6px 0">Apri il sondaggio → <b>Visualizza voti</b> → fai gli screenshot della lista del <b>Sì</b>
+        (scorrendo, anche sovrapposti: i doppioni li tolgo io) e caricali qui tutti insieme.
+        Leggo i numeri dalle immagini; chi è salvato in rubrica compare solo col nome e va aggiunto a mano.</p>
+      <button id="btn-screenshot" class="primary" style="width:100%">📷 Carica screenshot</button>
+      <input id="file-screenshot" type="file" accept="image/*" multiple class="hidden">
+      <p class="muted hidden" id="ocr-stato" style="margin:8px 0 0"></p>
+    </div>
+    <p class="muted">Oppure incolla <b>qualsiasi testo</b> che contiene numeri di telefono (una lista, messaggi, una chat copiata…)
       oppure carica un file: contatti esportati (<code>.vcf</code>), chat WhatsApp esportata (<code>.txt</code>), Excel salvato come <code>.csv</code>.
       Trovo io i numeri e ti faccio scegliere quali aggiungere.</p>
     <textarea id="import-testo" placeholder="Incolla qui…"></textarea>
@@ -814,13 +823,101 @@
       // se la riga ha un solo numero, il testo rimanente (se breve e senza cifre) è probabilmente il nome
       let nome = '';
       if (trovati.length === 1) {
-        const resto = riga.replace(RE_TEL, ' ').replace(/[,;:\t|"]+/g, ' ').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s+/g, ' ');
+        const resto = riga.replace(RE_TEL, ' ').replace(/[,;:\t|"~]+/g, ' ').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s+/g, ' ');
         if (resto && resto.length <= 40 && !/\d/.test(resto)) nome = resto;
       }
       for (const tel of trovati) out.push({ tel, nome, iban: 0 });
     }
     return out;
   }
+
+  /* ---------- lettura screenshot (OCR, tutto sul telefono) ---------- */
+  const OCR = {
+    script: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+    workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+    corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
+  };
+  function caricaScript(src) {
+    return new Promise((ok, ko) => {
+      const el = document.createElement('script');
+      el.src = src; el.onload = ok; el.onerror = () => ko(new Error('script'));
+      document.head.appendChild(el);
+    });
+  }
+  // scala di grigi, contrasto, e testo scuro su fondo chiaro (gli screenshot in modalità scura vengono invertiti)
+  async function preparaImmagine(file) {
+    const img = await createImageBitmap(file);
+    const k = img.width < 1000 ? 2 : 1;
+    const c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k;
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height), a = d.data;
+    let tot = 0;
+    for (let i = 0; i < a.length; i += 4) { const g = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]; a[i] = g; tot += g; }
+    const scuro = tot / (a.length / 4) < 128;
+    for (let i = 0; i < a.length; i += 4) {
+      let g = scuro ? 255 - a[i] : a[i];
+      g = Math.max(0, Math.min(255, (g - 128) * 1.6 + 128));
+      a[i] = a[i + 1] = a[i + 2] = g;
+    }
+    x.putImageData(d, 0, 0);
+    return c;
+  }
+  // corregge gli errori tipici dell'OCR dentro i numeri (O→0, l→1, S→5, B→8, + letto come 4)
+  function pulisciOCR(t) {
+    const mappa = { O: '0', o: '0', Q: '0', D: '0', I: '1', l: '1', '|': '1', i: '1', S: '5', s: '5', B: '8', Z: '2', z: '2', G: '6' };
+    let prima;
+    do {
+      prima = t;
+      t = t.replace(/(\d[ .\-]?)([OoQDIl|iSsBZzG])(?=[ .\-]?\d)/g, (m, a, c) => a + mappa[c]);
+    } while (t !== prima);
+    return t.replace(/(^|[^\d+])[4](\s?39\s?3\d\d)/gm, '$1+$2');
+  }
+  function statoOCR(msg) { const el = $('ocr-stato'); el.textContent = msg; el.classList.toggle('hidden', !msg); }
+
+  $('btn-screenshot').onclick = () => $('file-screenshot').click();
+  $('file-screenshot').onchange = async (e) => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
+    const btn = $('btn-screenshot'); btn.disabled = true;
+    let worker = null, trovati = [], letti = 0;
+    try {
+      statoOCR('Preparo la lettura (la prima volta ci vuole qualche secondo)…');
+      if (!window.Tesseract) await caricaScript(OCR.script);
+      let corrente = 0;
+      worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: OCR.workerPath, corePath: OCR.corePath, langPath: OCR.langPath,
+        logger: (m) => { if (m.status === 'recognizing text') statoOCR(`Leggo screenshot ${corrente} di ${files.length}… ${Math.round(m.progress * 100)}%`); },
+      });
+      for (const f of files) {
+        corrente++;
+        statoOCR(`Leggo screenshot ${corrente} di ${files.length}…`);
+        try {
+          const { data } = await worker.recognize(await preparaImmagine(f));
+          // tengo per ogni riga solo i numeri e, se c'è, il soprannome WhatsApp dopo la "~" (il resto è rumore)
+          const righe = pulisciOCR(data.text).split(/\n/).map((l) => {
+            const nums = l.match(RE_TEL); RE_TEL.lastIndex = 0;
+            if (!nums) return '';
+            const m = l.match(/~\s*([^\d~]{2,30})/);
+            const nick = m ? m[1].replace(/[^\p{L}' ]/gu, '').trim() : '';
+            return nums.join(' ; ') + (nick.length >= 2 && nums.length === 1 ? ' ; ' + nick : '');
+          });
+          trovati = trovati.concat(daTesto(righe.join('\n')));
+          letti++;
+        } catch (err) { console.error(err); }
+      }
+      statoOCR(`Letti ${letti} screenshot su ${files.length}. Controlla i numeri qui sotto prima di aggiungerli.`);
+      mostraAnteprima(trovati);
+    } catch (err) {
+      statoOCR('');
+      alert('Non riesco a leggere le immagini. Controlla di essere connesso a internet (la prima volta serve per scaricare il lettore) e riprova.');
+    } finally {
+      if (worker) worker.terminate();
+      btn.disabled = false;
+    }
+  };
 
   let candidati = [];
   function mostraAnteprima(trovati) {
