@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111827">
 <title>Cassa Festa</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cassa Festa">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
   :root {
     --bg: #f3f4f6; --card: #ffffff; --text: #111827; --muted: #6b7280; --border: #e5e7eb;
@@ -22,7 +28,7 @@
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--border);
-           padding: 10px 16px; }
+           padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   header h1 { margin: 0; font-size: 18px; }
   #sync { font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -80,6 +86,10 @@
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   .toast.show { opacity: 1; }
+  .toast.azione { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(92vw, 420px); bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .toast button { flex: none; background: transparent; color: var(--accent); border: 1px solid currentColor; padding: 6px 12px; font-weight: 700; }
+  button.rosso { background: var(--ko); border-color: var(--ko); color: #fff; font-weight: 600; }
+  #chiedi-msg { white-space: pre-line; margin: 0 0 16px; font-size: 17px; }
 </style>
 </head>
 <body>
@@ -238,6 +248,16 @@
   </form>
 </div>
 
+<dialog id="dlg-chiedi">
+  <form method="dialog">
+    <p id="chiedi-msg"></p>
+    <div class="row">
+      <button value="no" id="chiedi-no">Annulla</button>
+      <button value="si" id="chiedi-si" class="primary">OK</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -366,7 +386,7 @@
   }
   function soloOrg() {
     if (isOrg()) return true;
-    alert('Solo l\'organizzatore della festa può farlo.');
+    avvisa('Solo l\'organizzatore della festa può farlo.');
     return false;
   }
   function aggiornaPermessi() {
@@ -388,11 +408,11 @@
         <p class="muted" style="margin:6px 0">Questa festa è stata creata con una versione precedente e non ha ancora un organizzatore.</p>
         <button id="btn-diventa-org" class="primary" style="width:100%">Diventa organizzatore</button>`;
       $('btn-diventa-org').onclick = async () => {
-        if (!confirm('Diventare l\'organizzatore di questa festa? Solo tu potrai cancellare la lista.')) return;
+        if (!await chiedi('Diventare l\'organizzatore di questa festa? Solo tu potrai cancellare la lista.')) return;
         const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
         modifica({ m: 'PATCH', p: '', b: { adminHash: await hashPin(cfg.code, pin) } });
         cfg.admin = true; cfg.pin = pin; ls.set(K_CFG, cfg); render();
-        alert('Il tuo PIN da organizzatore è: ' + pin);
+        avvisa('Il tuo PIN da organizzatore è: ' + pin);
       };
     } else {
       box.innerHTML = `<b>👑 Sei l'organizzatore?</b>
@@ -419,33 +439,39 @@
 
   $('btn-crea').onclick = async () => {
     const db = normDb($('db-url').value);
-    if (!db) { alert('Indirizzo non valido. Copialo dalla pagina "Realtime Database" di Firebase.'); return; }
+    if (!db) { avvisa('Indirizzo non valido. Copialo dalla pagina "Realtime Database" di Firebase.'); return; }
     const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     const nuovo = { db, code: codiceCasuale(), admin: true, pin };
     const btn = $('btn-crea'); btn.disabled = true; btn.textContent = 'Collegamento…';
     try {
-      const r = await fetch(`${db}/feste/${nuovo.code}.json`, { method: 'PUT', body: JSON.stringify({ prezzo: T.prezzo, ospiti: T.ospiti, adminHash: await hashPin(nuovo.code, pin) }) });
+      const r = await fetch(`${db}/feste/${nuovo.code}.json`, { method: 'PUT', body: JSON.stringify({ ...T, adminHash: await hashPin(nuovo.code, pin) }) });
       if (r.status === 401 || r.status === 403) throw new Error('Accesso negato: hai incollato le regole del database e premuto "Pubblica"?');
       if (!r.ok) throw new Error('Il database ha risposto con errore ' + r.status);
       cfg = nuovo; ls.set(K_CFG, cfg); Q = []; persist();
-      collega();
-      alert(`Festa online creata!\n\nIl tuo PIN da organizzatore è: ${pin}\n\nTienilo per te: serve solo se vuoi gestire la festa da un altro telefono. Lo ritrovi in Gestione.`);
+      collega(); aggiornaUrl();
+      avvisa(`Festa online creata!\n\nIl tuo PIN da organizzatore è: ${pin}\n\nTienilo per te: serve solo se vuoi gestire la festa da un altro telefono. Lo ritrovi in Gestione.`);
     } catch (e) {
-      alert('Non riesco a collegarmi.\n' + (e.message.startsWith('Failed') || e.name === 'TypeError' ? 'Controlla l\'indirizzo e la connessione.' : e.message));
+      avvisa('Non riesco a collegarmi.\n' + (e.message.startsWith('Failed') || e.name === 'TypeError' ? 'Controlla l\'indirizzo e la connessione.' : e.message));
     } finally { btn.disabled = false; btn.textContent = 'Crea festa online'; statoSync(); }
   };
-  $('btn-scollega').onclick = () => {
-    if (Q.length && !confirm(`Ci sono ${Q.length} modifiche non ancora inviate che andranno perse. Continuare?`)) return;
-    if (cfg.admin && cfg.pin && !confirm(`Sei l'organizzatore: segnati il PIN ${cfg.pin}, ti servirà per ricollegarti come organizzatore. Continuare?`)) return;
-    if (!confirm('Scollegare questo telefono? La lista resterà qui ma non si aggiornerà più.')) return;
-    cfg = null; Q = []; localStorage.removeItem(K_CFG); persist(); collega(); derive(); render();
+  $('btn-scollega').onclick = async () => {
+    if (Q.length && !await chiedi(`Ci sono ${Q.length} modifiche non ancora inviate che andranno perse. Continuare?`)) return;
+    if (cfg.admin && cfg.pin && !await chiedi(`Sei l'organizzatore: segnati il PIN ${cfg.pin}, ti servirà per ricollegarti come organizzatore. Continuare?`)) return;
+    if (!await chiedi('Scollegare questo telefono? La lista resterà qui ma non si aggiornerà più.', { si: 'Scollega', pericolo: true })) return;
+    cfg = null; Q = []; localStorage.removeItem(K_CFG); persist(); collega(); derive(); render(); aggiornaUrl();
   };
 
   // Link: contiene solo indirizzo database + codice festa (non i dati)
   const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+  // l'indirizzo contiene sempre il codice della festa: così l'app aggiunta alla schermata Home
+  // (che su iPhone ha una memoria separata da Safari) si ricollega da sola
+  const linkFesta = () => location.origin + location.pathname + '?f=' + b64(JSON.stringify({ db: cfg.db, code: cfg.code }));
+  function aggiornaUrl() {
+    try { history.replaceState(null, '', cfg ? linkFesta() : location.pathname); } catch (e) {}
+  }
   $('btn-link').onclick = async () => {
-    const link = location.href.split('#')[0] + '#f=' + b64(JSON.stringify({ db: cfg.db, code: cfg.code }));
+    const link = linkFesta();
     if (navigator.share) {
       try { await navigator.share({ title: 'Cassa Festa – ingresso', url: link }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
@@ -453,16 +479,17 @@
     try { await navigator.clipboard.writeText(link); toast('Link copiato: incollalo su WhatsApp'); }
     catch (e) { prompt('Copia questo link:', link); }
   };
-  function leggiHash() {
-    const m = location.hash.match(/^#f=(.+)$/);
+  async function leggiHash() {
+    const m = location.hash.match(/^#f=(.+)$/) || location.search.match(/[?&]f=([^&]+)/);
     if (!m) return;
-    history.replaceState(null, '', location.pathname + location.search);
-    let c; try { c = JSON.parse(unb64(m[1])); } catch (e) { alert('Link non valido.'); return; }
-    if (!c || !c.db || !c.code) { alert('Link non valido.'); return; }
-    if (cfg && cfg.db === c.db && cfg.code === c.code) { toast('Già collegato a questa festa'); return; }
+    let c; try { c = JSON.parse(unb64(decodeURIComponent(m[1]))); } catch (e) { c = null; }
+    if (!c || !c.db || !c.code) { aggiornaUrl(); avvisa('Link non valido.'); return; }
+    if (cfg && cfg.db === c.db && cfg.code === c.code) { aggiornaUrl(); return; }
     const n = Object.keys(T.ospiti).length;
-    if (n && !confirm(`Collegarti alla festa online?\nLa lista attuale su questo telefono (${n} persone) verrà sostituita da quella condivisa.`)) return;
-    cfg = { db: c.db, code: c.code }; ls.set(K_CFG, cfg); Q = []; R = { root: {} }; persist(); derive(); render(); collega();
+    if ((n || cfg) && !await chiedi(`Collegarti a questa festa?\nLa lista attuale su questo telefono (${n} persone) verrà sostituita da quella condivisa.`, { si: 'Collegati' })) { aggiornaUrl(); return; }
+    const eraOrg = cfg && cfg.admin && cfg.db === c.db && cfg.code === c.code;
+    cfg = { db: c.db, code: c.code, ...(eraOrg ? { admin: true, pin: cfg.pin } : {}) };
+    ls.set(K_CFG, cfg); Q = []; R = { root: {} }; persist(); derive(); render(); collega(); aggiornaUrl();
     toast('Collegato! La lista si aggiorna da sola');
   }
 
@@ -502,7 +529,9 @@
   const quando = (ts) => (ts ? new Date(ts).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   function nuovoPagamento(importo, tipo) { return { importo, tipo, da: me(), ts: Date.now() }; }
   function registraPagamento(tel, importo, tipo) {
-    modifica({ m: 'PUT', p: `ospiti/${tel}/pagamenti/${idCasuale()}`, b: nuovoPagamento(importo, tipo) });
+    const id = idCasuale();
+    modifica({ m: 'PUT', p: `ospiti/${tel}/pagamenti/${id}`, b: nuovoPagamento(importo, tipo) });
+    return () => modifica({ m: 'DELETE', p: `ospiti/${tel}/pagamenti/${id}` });   // per annullare subito
   }
 
   // ---------- chi sta usando l'app ----------
@@ -534,8 +563,31 @@
     if (pagato(o) > 0) return { cls: 'b-warn', txt: '🟡 Mancano ' + eur(r) };
     return { cls: 'b-ko', txt: '❌ Deve ' + eur(r) };
   }
+  // finestra di conferma dentro l'app (al posto di quella del browser)
+  function chiedi(msg, { si = 'OK', no = 'Annulla', pericolo = false, soloOk = false } = {}) {
+    return new Promise((fine) => {
+      const d = $('dlg-chiedi');
+      $('chiedi-msg').textContent = msg;
+      $('chiedi-si').textContent = si;
+      $('chiedi-si').className = pericolo ? 'rosso' : 'primary';
+      $('chiedi-no').textContent = no;
+      $('chiedi-no').classList.toggle('hidden', soloOk);
+      d.returnValue = '';
+      d.onclose = () => fine(d.returnValue === 'si');
+      d.showModal();
+    });
+  }
+  const avvisa = (msg) => chiedi(msg, { soloOk: true });
+  // messaggio in basso con pulsante "Annulla" per rimediare a un tocco sbagliato
+  function toastAnnulla(msg, annulla) {
+    const t = $('toast');
+    t.innerHTML = `<span>${esc(msg)}</span><button type="button">Annulla</button>`;
+    t.classList.add('show', 'azione');
+    t.querySelector('button').onclick = () => { annulla(); toast('Annullato'); };
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show', 'azione'), 6000);
+  }
   function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    const t = $('toast'); t.textContent = msg; t.classList.remove('azione'); t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400);
   }
 
@@ -681,23 +733,16 @@
     const o = T.ospiti[tel] && { ...T.ospiti[tel], tel }; if (!o) return;
     if (btn.dataset.act === 'incassa') {
       const r = resto(o);
-      if (!confirm(`Confermi di aver ricevuto ${eur(r)} in contanti da ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
-      registraPagamento(tel, r, 'contanti');
-      toast('Incassati ' + eur(r));
+      toastAnnulla(`💶 Incassati ${eur(r)} da ${o.nome || fmtTel(tel)}`, registraPagamento(tel, r, 'contanti'));
     } else if (btn.dataset.act === 'restituisci') {
       const c = credito(o);
-      if (!confirm(`Confermi di aver restituito ${eur(c)} in contanti a ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
-      registraPagamento(tel, -c, 'contanti');
-      toast('Restituiti ' + eur(c));
+      toastAnnulla(`↩️ Restituiti ${eur(c)} a ${o.nome || fmtTel(tel)}`, registraPagamento(tel, -c, 'contanti'));
     } else if (btn.dataset.act === 'autista') {
-      const si = !guida(o);
-      const msg = si
-        ? `Segnare ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''} come persona che guida?\nPagherà ${eur(Number(T.prezzoAutista))} invece di ${eur(Number(T.prezzo))}.`
-        : `Togliere ${fmtTel(tel)} da chi guida? Tornerà a pagare il prezzo normale.`;
-      if (!confirm(msg)) return;
+      const si = !guida(o), prima = T.ospiti[tel].autista || null;
       modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { autista: { si, da: me(), ts: Date.now() } } });
       const n = { ...T.ospiti[tel], tel };
-      toast(si ? (credito(n) > 0 ? '🚗 Segnato: va restituito ' + eur(credito(n)) : '🚗 Segnato: deve ' + eur(resto(n))) : 'Tolto da chi guida');
+      toastAnnulla(si ? (credito(n) > 0 ? '🚗 Guida: va restituito ' + eur(credito(n)) : '🚗 Guida: deve ' + eur(resto(n))) : 'Non guida più: deve ' + eur(resto(n)),
+        () => modifica({ m: 'PUT', p: `ospiti/${tel}/autista`, b: prima }));
     } else apri(tel);
   });
   $('btn-nuovo-ingresso').onclick = () => {
@@ -746,10 +791,10 @@
         ${p.annullato ? '' : `<button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button>`}</div>`).join('')
       : '<p class="muted" style="margin:4px 0">Nessun pagamento.</p>';
   }
-  $('d-pagamenti').addEventListener('click', (e) => {
+  $('d-pagamenti').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-id]'); if (!b || !corrente) return;
     const p = pagamenti(T.ospiti[corrente]).find((x) => x.id === b.dataset.id); if (!p) return;
-    if (!confirm(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' incassato da ' + p.da : ''}?`)) return;
+    if (!await chiedi(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' incassato da ' + p.da : ''}?\nResterà nella cronologia come annullato.`, { si: 'Annulla pagamento', no: 'Indietro', pericolo: true })) return;
     if (p.vecchio) modifica({ m: 'PATCH', p: 'ospiti/' + corrente, b: { [p.vecchio]: 0 } });
     else modifica({ m: 'PATCH', p: `ospiti/${corrente}/pagamenti/${p.id}`, b: { annullato: { da: me(), ts: Date.now() } } });
     $('d-importo').value = resto({ ...T.ospiti[corrente], tel: corrente }) || '';
@@ -759,14 +804,13 @@
     const imp = num($('d-importo').value);
     if (!imp || !corrente) { $('d-importo').focus(); return; }
     const tipo = $('d-tipo').value;
-    if (!confirm(`Registrare ${eur(imp)} (${tipo}) incassati da te, ${me()}?`)) return;
-    registraPagamento(corrente, imp, tipo);
+    const annulla = registraPagamento(corrente, imp, tipo);
     $('d-importo').value = resto({ ...T.ospiti[corrente], tel: corrente }) || '';
-    toast('Registrati ' + eur(imp));
+    toastAnnulla(`${icona(tipo)} Registrati ${eur(imp)}`, annulla);
   };
-  $('d-elimina').onclick = () => {
+  $('d-elimina').onclick = async () => {
     if (!soloOrg()) return;
-    if (!corrente || !confirm('Eliminare ' + fmtTel(corrente) + ' dalla lista?')) return;
+    if (!corrente || !await chiedi('Eliminare ' + fmtTel(corrente) + ' dalla lista? Spariscono anche i suoi pagamenti.', { si: 'Elimina', pericolo: true })) return;
     modifica({ m: 'DELETE', p: 'ospiti/' + corrente });
     corrente = null; $('dlg').close('cancel');
   };
@@ -912,7 +956,7 @@
       mostraAnteprima(trovati);
     } catch (err) {
       statoOCR('');
-      alert('Non riesco a leggere le immagini. Controlla di essere connesso a internet (la prima volta serve per scaricare il lettore) e riprova.');
+      avvisa('Non riesco a leggere le immagini. Controlla di essere connesso a internet (la prima volta serve per scaricare il lettore) e riprova.');
     } finally {
       if (worker) worker.terminate();
       btn.disabled = false;
@@ -999,13 +1043,13 @@
   /* =====================================================================
      PREZZO, BACKUP, RESET
      ===================================================================== */
-  function cambiaPrezzo(campo, input, etichetta) {
+  async function cambiaPrezzo(campo, input, etichetta) {
     const v = input.value.trim();
     const dopo = v === '' ? null : num(v);
     const prima = T[campo] ?? null;
     if (campo === 'prezzo' && dopo == null) { input.value = T.prezzo; return; }
     if (dopo === prima) return;
-    if (!confirm(`Cambiare ${etichetta} da ${prima != null ? eur(prima) : '—'} a ${dopo != null ? eur(dopo) : '—'}?\nVale per tutti, anche per chi ha già pagato.`)) {
+    if (!await chiedi(`Cambiare ${etichetta} da ${prima != null ? eur(prima) : '—'} a ${dopo != null ? eur(dopo) : '—'}?\nVale per tutti, anche per chi ha già pagato.`)) {
       input.value = prima ?? ''; return;
     }
     modifica({ m: 'PATCH', p: '', b: { [campo]: dopo, [`storicoPrezzi/${idCasuale()}`]: { campo, prima, dopo, chi: me(), ts: Date.now() } } });
@@ -1027,11 +1071,11 @@
       let s = JSON.parse(await f.text());
       if (s && Array.isArray(s.ospiti)) { const o = {}; for (const x of s.ospiti) { const { tel, ...r } = x; o[tel] = r; } s = { prezzo: s.prezzo, ospiti: o }; }
       if (!s || typeof s.ospiti !== 'object') throw 0;
-      if (!confirm(`Sostituire la lista con quella del backup (${Object.keys(s.ospiti).length} persone)?` + (cfg ? '\nVale per tutti i telefoni collegati.' : ''))) return;
+      if (!await chiedi(`Sostituire la lista con quella del backup (${Object.keys(s.ospiti).length} persone)?` + (cfg ? '\nVale per tutti i telefoni collegati.' : ''))) return;
       if (!soloOrg()) return;
       modifica({ m: 'PATCH', p: '', b: { prezzo: s.prezzo ?? T.prezzo, prezzoAutista: s.prezzoAutista ?? null, ospiti: s.ospiti, storicoPrezzi: s.storicoPrezzi || null } });
       toast('Backup caricato');
-    } catch (err) { alert('File non valido'); }
+    } catch (err) { avvisa('File non valido'); }
   };
   $('btn-export-csv').onclick = () => {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
@@ -1045,9 +1089,9 @@
         q(p.annullato ? p.annullato.da : ''), q(p.annullato ? new Date(p.annullato.ts).toLocaleString('it-IT') : '')].join(';'));
     setTimeout(() => scarica('pagamenti.csv', '\ufeff' + pag.join('\n'), 'text/csv'), 300);
   };
-  $('btn-reset').onclick = () => {
+  $('btn-reset').onclick = async () => {
     if (!soloOrg()) return;
-    if (!confirm('Cancellare TUTTI gli ospiti?' + (cfg ? '\nAttenzione: spariscono da tutti i telefoni collegati!' : ''))) return;
+    if (!await chiedi('Cancellare TUTTI gli ospiti?' + (cfg ? '\nAttenzione: spariscono da tutti i telefoni collegati!' : ''), { si: 'Cancella tutto', pericolo: true })) return;
     modifica({ m: 'PUT', p: 'ospiti', b: null });
     toast('Lista svuotata');
   };
@@ -1057,6 +1101,7 @@
   mostraMe();
   if (!me()) chiediNome();
   window.addEventListener('hashchange', leggiHash);
+  if (cfg && !/[?&#]f=/.test(location.href)) aggiornaUrl();
   leggiHash();
   render();
   collega();

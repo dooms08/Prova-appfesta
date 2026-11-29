@@ -69,3 +69,15 @@ Per gestire la festa da un altro telefono: apri il link, vai in Gestione e inser
 
 > Il blocco è dentro l'app: basta per evitare errori e pasticci, ma chi ha il link e sa programmare
 > potrebbe comunque modificare il database. Manda il link solo a persone di cui ti fidi.
+
+## Aggiungere l'app alla schermata Home
+- **iPhone:** apri l'app in **Safari** → tasto **Condividi** (quadrato con la freccia in su) → **Aggiungi alla schermata Home** → Aggiungi.
+- **Android:** apri l'app in **Chrome** → menu **⋮** → **Aggiungi a schermata Home**.
+
+Fallo **dopo** esserti collegato alla festa (in alto deve esserci "🟢 sincronizzato"): l'indirizzo contiene il codice
+della festa, così l'icona si collega da sola. Su iPhone l'app della Home ha una memoria separata da Safari:
+la prima volta chiede di nuovo il nome e, per l'organizzatore, va reinserito il PIN in Gestione.
+
+## Aggiornamenti dell'app
+I dati (numeri, pagamenti, prezzi) stanno nel database Firebase, non nel codice: quando l'app viene aggiornata
+non si perde niente. Basta chiudere e riaprire l'app (o ricaricare la pagina) per avere la versione nuova.
