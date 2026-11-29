@@ -74,6 +74,8 @@
   .x { padding: 2px 10px; flex: none; }
   .annullato { opacity: .55; }
   .annullato b { text-decoration: line-through; }
+  .tag { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--border); margin-left: 4px; }
+  button.attivo { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; }
   .pin { font-size: 28px; font-weight: 800; letter-spacing: 6px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
@@ -121,7 +123,7 @@
     <div class="stats" id="r-stats"></div>
     <h2>👥 Chi ha incassato</h2>
     <div class="card" id="r-persone"></div>
-    <h2>🕒 Ultimi pagamenti</h2>
+    <h2>🕒 Cronologia</h2>
     <div class="card" id="r-ultimi"></div>
   </section>
 
@@ -145,11 +147,12 @@
 
     <div id="org-box" class="card hidden"></div>
 
-    <h2>💶 Prezzo a persona</h2>
+    <h2>💶 Prezzi</h2>
     <div class="row">
-      <input id="prezzo" type="number" min="0" step="0.5" inputmode="decimal">
-      <span style="flex:none">€</span>
+      <div><label for="prezzo">Prezzo normale €</label><input id="prezzo" type="number" min="0" step="0.5" inputmode="decimal"></div>
+      <div><label for="prezzo-autista">🚗 Prezzo per chi guida €</label><input id="prezzo-autista" type="number" min="0" step="0.5" inputmode="decimal" placeholder="non previsto"></div>
     </div>
+    <p class="muted" id="prezzi-info"></p>
 
     <h2>📥 Aggiungi numeri</h2>
     <p class="muted">Incolla <b>qualsiasi testo</b> che contiene numeri di telefono (una lista, messaggi, una chat copiata…)
@@ -185,7 +188,7 @@
     <input id="file-json" type="file" accept=".json,application/json" class="hidden">
 
     <h2>Zona pericolosa</h2>
-    <p class="muted solo-org-nota hidden">🔒 Solo l'organizzatore può cancellare la lista, eliminare persone, cambiare il prezzo e caricare un backup.</p>
+    <p class="muted solo-org-nota hidden">🔒 Solo l'organizzatore può cancellare la lista, eliminare persone e caricare un backup.</p>
     <button id="btn-reset" class="danger solo-org" style="width:100%">Cancella tutti gli ospiti</button>
   </section>
 </main>
@@ -361,7 +364,6 @@
     const org = isOrg();
     document.querySelectorAll('.solo-org').forEach((el) => el.classList.toggle('hidden', !org));
     document.querySelectorAll('.solo-org-nota').forEach((el) => el.classList.toggle('hidden', org));
-    $('prezzo').disabled = !org;
     const box = $('org-box');
     if (!cfg) { box.classList.add('hidden'); box.dataset.modo = ''; return; }
     box.classList.remove('hidden');
@@ -468,7 +470,11 @@
   const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
   const eur = (n) => (Math.round(n * 100) / 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' €';
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const dovuto = (o) => (o.quota != null && o.quota !== '' ? Number(o.quota) : Number(T.prezzo) || 0);
+  // ordine: quota scritta a mano > prezzo per chi guida > prezzo normale
+  const haAutista = () => T.prezzoAutista != null && T.prezzoAutista !== '';
+  const guida = (o) => !!(o.autista && o.autista.si);
+  const dovuto = (o) => (o.quota != null && o.quota !== '' ? Number(o.quota)
+    : guida(o) && haAutista() ? Number(T.prezzoAutista) : Number(T.prezzo) || 0);
   // pagamenti validi; con tutti=true anche quelli annullati (per la cronologia)
   function pagamenti(o, tutti = false) {
     const out = [];
@@ -482,6 +488,8 @@
   const perTipo = (o, t) => somma(pagamenti(o).filter((p) => p.tipo === t));
   const idCasuale = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const icona = (t) => (t === 'bonifico' ? '🏦' : '💶');
+  const iconaP = (p) => (p.importo < 0 ? '↩️' : icona(p.tipo));
+  const verbo = (p) => (p.importo < 0 ? 'restituito da ' : 'incassato da ');
   const quando = (ts) => (ts ? new Date(ts).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   function nuovoPagamento(importo, tipo) { return { importo, tipo, da: me(), ts: Date.now() }; }
   function registraPagamento(tel, importo, tipo) {
@@ -508,9 +516,11 @@
   };
   $('btn-me').onclick = chiediNome;
   const resto = (o) => Math.max(0, dovuto(o) - pagato(o));
+  const credito = (o) => Math.max(0, pagato(o) - dovuto(o));   // ha pagato più del dovuto: va restituito
   const lista = () => Object.entries(T.ospiti).map(([tel, o]) => ({ ...o, tel }));
   function stato(o) {
-    const r = resto(o);
+    const r = resto(o), c = credito(o);
+    if (c > 0) return { cls: 'b-warn', txt: '↩️ Restituire ' + eur(c) };
     if (r <= 0) return { cls: 'b-ok', txt: '✅ PAGATO' };
     if (pagato(o) > 0) return { cls: 'b-warn', txt: '🟡 Mancano ' + eur(r) };
     return { cls: 'b-ko', txt: '❌ Deve ' + eur(r) };
@@ -539,6 +549,9 @@
      ===================================================================== */
   function render() {
     if (document.activeElement !== $('prezzo')) $('prezzo').value = T.prezzo;
+    if (document.activeElement !== $('prezzo-autista')) $('prezzo-autista').value = haAutista() ? T.prezzoAutista : '';
+    const ultimo = Object.values(T.storicoPrezzi || {}).sort((a, b) => b.ts - a.ts)[0];
+    $('prezzi-info').textContent = ultimo ? `Ultima modifica: ${ultimo.chi || '?'}, ${quando(ultimo.ts)}` : '';
     const tutti = lista();
     const ok = tutti.filter((o) => resto(o) <= 0).length;
     const incassato = tutti.reduce((a, o) => a + pagato(o), 0);
@@ -567,12 +580,14 @@
     for (const o of trovati.slice(0, max)) {
       const s = stato(o), r = resto(o);
       html += `<div class="card" data-tel="${esc(o.tel)}">
-        <div class="row"><div><div class="tel">${esc(fmtTel(o.tel))}</div>${o.nome ? `<div>${esc(o.nome)}</div>` : ''}</div>
+        <div class="row"><div><div class="tel">${esc(fmtTel(o.tel))}</div>${o.nome || guida(o) ? `<div>${esc(o.nome || '')}${guida(o) ? '<span class="tag">🚗 guida</span>' : ''}</div>` : ''}</div>
           <div style="flex:none;white-space:nowrap"><span class="badge ${s.cls}">${s.txt}</span></div></div>
-        <div class="muted" style="margin-top:4px">Quota ${eur(dovuto(o))}${pagamenti(o).map((p) => ` · ${icona(p.tipo)} ${eur(p.importo)}${p.da ? ' (' + esc(p.da) + ')' : ''}`).join('')}${o.note ? ' · ' + esc(o.note) : ''}</div>
+        <div class="muted" style="margin-top:4px">Quota ${eur(dovuto(o))}${pagamenti(o).map((p) => ` · ${iconaP(p)} ${eur(p.importo)}${p.da ? ' (' + esc(p.da) + ')' : ''}`).join('')}${o.note ? ' · ' + esc(o.note) : ''}</div>
         <div class="row" style="margin-top:8px">
           ${r > 0 ? `<button class="primary" data-act="incassa">💶 Incassa ${eur(r)}</button>` : ''}
-          <button data-act="apri">Modifica</button>
+          ${credito(o) > 0 ? `<button class="primary" data-act="restituisci">↩️ Restituisci ${eur(credito(o))}</button>` : ''}
+          ${haAutista() ? `<button data-act="autista" class="${guida(o) ? 'attivo' : ''}" style="flex:none">🚗 ${guida(o) ? 'Guida ✓' : 'Guida?'}</button>` : ''}
+          <button data-act="apri" style="flex:none">Modifica</button>
         </div></div>`;
     }
     if (trovati.length > max) html += `<p class="muted">…e altri ${trovati.length - max}. Scrivi più cifre per restringere.</p>`;
@@ -598,7 +613,10 @@
     const mancano = tutti.reduce((a, o) => a + resto(o), 0);
     $('r-totale').textContent = eur(tot);
     $('r-bar').style.width = (atteso ? Math.min(100, (tot / atteso) * 100) : 0) + '%';
-    $('r-atteso').textContent = `su ${eur(atteso)} attesi da ${tutti.length} persone · ${tutti.filter((o) => resto(o) <= 0).length} hanno pagato tutto`;
+    const daRest = tutti.reduce((a, o) => a + credito(o), 0);
+    const autisti = tutti.filter(guida).length;
+    $('r-atteso').textContent = `su ${eur(atteso)} attesi da ${tutti.length} persone · ${tutti.filter((o) => resto(o) <= 0).length} hanno pagato tutto`
+      + (autisti ? ` · 🚗 ${autisti} guidano` : '') + (daRest ? ` · ↩️ ${eur(daRest)} da restituire` : '');
     $('r-stats').innerHTML =
       `<div class="stat"><b>${eur(contanti)}</b><span class="muted">💶 contanti</span></div>` +
       `<div class="stat"><b>${eur(bonifici)}</b><span class="muted">🏦 bonifici</span></div>` +
@@ -625,15 +643,23 @@
       if (p.ts) eventi.push({ ts: p.ts, p, o, tipo: 'pag' });
       if (p.annullato) eventi.push({ ts: p.annullato.ts, p, o, tipo: 'ann' });
     }
+    for (const o of tutti) if (o.autista && o.autista.ts) eventi.push({ ts: o.autista.ts, o, tipo: 'auto' });
+    for (const c of Object.values(T.storicoPrezzi || {})) eventi.push({ ts: c.ts, c, tipo: 'prezzo' });
     const ultimi = eventi.sort((a, b) => b.ts - a.ts).slice(0, 50);
-    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map(({ p, o, tipo }) => {
+    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map(({ p, o, c, tipo }) => {
+      if (tipo === 'prezzo') return `<div class="riga"><div>${c.campo === 'prezzoAutista' ? '🚗 Prezzo per chi guida' : '💶 Prezzo normale'} cambiato<br>
+        <span class="muted">${quando(c.ts)} · da ${esc(c.chi || '?')}</span></div>
+        <div><b>${c.prima != null ? eur(c.prima) : '—'} → ${c.dopo != null ? eur(c.dopo) : '—'}</b></div></div>`;
       const chi = esc(o.nome || fmtTel(o.tel)) + (o.nome ? ` <span class="muted">${esc(fmtTel(o.tel))}</span>` : '');
+      if (tipo === 'auto') return `<div class="riga"><div>${chi}<br>
+        <span class="muted">${quando(o.autista.ts)} · ${o.autista.si ? 'segnato' : 'tolto'} da ${esc(o.autista.da || '?')}</span></div>
+        <div><b>🚗 ${o.autista.si ? 'guida' : 'non guida'}</b></div></div>`;
       if (tipo === 'ann') return `<div class="riga annullato"><div>${chi}<br>
         <span class="muted">${quando(p.annullato.ts)} · ❌ annullato da ${esc(p.annullato.da || '?')}</span></div>
-        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`;
+        <div><b>${iconaP(p)} ${eur(p.importo)}</b></div></div>`;
       return `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${chi}<br>
-        <span class="muted">${quando(p.ts)} · incassato da ${esc(p.da || '?')}${p.annullato ? ' · poi annullato' : ''}</span></div>
-        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`;
+        <span class="muted">${quando(p.ts)} · ${verbo(p)}${esc(p.da || '?')}${p.annullato ? ' · poi annullato' : ''}</span></div>
+        <div><b>${iconaP(p)} ${eur(p.importo)}</b></div></div>`;
     }).join('')
       : '<p class="muted">Ancora nessun pagamento.</p>';
   }
@@ -649,6 +675,20 @@
       if (!confirm(`Confermi di aver ricevuto ${eur(r)} in contanti da ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
       registraPagamento(tel, r, 'contanti');
       toast('Incassati ' + eur(r));
+    } else if (btn.dataset.act === 'restituisci') {
+      const c = credito(o);
+      if (!confirm(`Confermi di aver restituito ${eur(c)} in contanti a ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
+      registraPagamento(tel, -c, 'contanti');
+      toast('Restituiti ' + eur(c));
+    } else if (btn.dataset.act === 'autista') {
+      const si = !guida(o);
+      const msg = si
+        ? `Segnare ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''} come persona che guida?\nPagherà ${eur(Number(T.prezzoAutista))} invece di ${eur(Number(T.prezzo))}.`
+        : `Togliere ${fmtTel(tel)} da chi guida? Tornerà a pagare il prezzo normale.`;
+      if (!confirm(msg)) return;
+      modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { autista: { si, da: me(), ts: Date.now() } } });
+      const n = { ...T.ospiti[tel], tel };
+      toast(si ? (credito(n) > 0 ? '🚗 Segnato: va restituito ' + eur(credito(n)) : '🚗 Segnato: deve ' + eur(resto(n))) : 'Tolto da chi guida');
     } else apri(tel);
   });
   $('btn-nuovo-ingresso').onclick = () => {
@@ -691,8 +731,8 @@
     const s = stato({ ...o, tel: corrente });
     $('d-stato').innerHTML = `<span class="badge ${s.cls}">${s.txt}</span>`;
     const ps = pagamenti(o, true);
-    $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${icona(p.tipo)} <b>${eur(p.importo)}</b> ${p.tipo}<br>
-        <span class="muted">${p.da ? 'incassato da ' + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}
+    $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${iconaP(p)} <b>${eur(p.importo)}</b> ${p.importo < 0 ? 'restituiti' : p.tipo}<br>
+        <span class="muted">${p.da ? verbo(p) + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}
         ${p.annullato ? `<br>❌ annullato da ${esc(p.annullato.da || '?')} · ${quando(p.annullato.ts)}` : ''}</span></div>
         ${p.annullato ? '' : `<button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button>`}</div>`).join('')
       : '<p class="muted" style="margin:4px 0">Nessun pagamento.</p>';
@@ -862,14 +902,27 @@
   /* =====================================================================
      PREZZO, BACKUP, RESET
      ===================================================================== */
-  $('prezzo').addEventListener('change', () => { if (!soloOrg()) { $('prezzo').value = T.prezzo; return; } modifica({ m: 'PATCH', p: '', b: { prezzo: num($('prezzo').value) } }); toast('Prezzo aggiornato'); });
+  function cambiaPrezzo(campo, input, etichetta) {
+    const v = input.value.trim();
+    const dopo = v === '' ? null : num(v);
+    const prima = T[campo] ?? null;
+    if (campo === 'prezzo' && dopo == null) { input.value = T.prezzo; return; }
+    if (dopo === prima) return;
+    if (!confirm(`Cambiare ${etichetta} da ${prima != null ? eur(prima) : '—'} a ${dopo != null ? eur(dopo) : '—'}?\nVale per tutti, anche per chi ha già pagato.`)) {
+      input.value = prima ?? ''; return;
+    }
+    modifica({ m: 'PATCH', p: '', b: { [campo]: dopo, [`storicoPrezzi/${idCasuale()}`]: { campo, prima, dopo, chi: me(), ts: Date.now() } } });
+    toast('Prezzo aggiornato');
+  }
+  $('prezzo').addEventListener('change', () => cambiaPrezzo('prezzo', $('prezzo'), 'il prezzo normale'));
+  $('prezzo-autista').addEventListener('change', () => cambiaPrezzo('prezzoAutista', $('prezzo-autista'), 'il prezzo per chi guida'));
 
   function scarica(nome, contenuto, tipo) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
     a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  $('btn-export-json').onclick = () => scarica('festa-backup.json', JSON.stringify({ prezzo: T.prezzo, ospiti: T.ospiti }, null, 1), 'application/json');
+  $('btn-export-json').onclick = () => scarica('festa-backup.json', JSON.stringify({ prezzo: T.prezzo, prezzoAutista: T.prezzoAutista ?? null, ospiti: T.ospiti, storicoPrezzi: T.storicoPrezzi || null }, null, 1), 'application/json');
   $('btn-import-json').onclick = () => { if (soloOrg()) $('file-json').click(); };
   $('file-json').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -879,14 +932,14 @@
       if (!s || typeof s.ospiti !== 'object') throw 0;
       if (!confirm(`Sostituire la lista con quella del backup (${Object.keys(s.ospiti).length} persone)?` + (cfg ? '\nVale per tutti i telefoni collegati.' : ''))) return;
       if (!soloOrg()) return;
-      modifica({ m: 'PATCH', p: '', b: { prezzo: s.prezzo ?? T.prezzo, ospiti: s.ospiti } });
+      modifica({ m: 'PATCH', p: '', b: { prezzo: s.prezzo ?? T.prezzo, prezzoAutista: s.prezzoAutista ?? null, ospiti: s.ospiti, storicoPrezzi: s.storicoPrezzi || null } });
       toast('Backup caricato');
     } catch (err) { alert('File non valido'); }
   };
   $('btn-export-csv').onclick = () => {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const righe = [['Telefono', 'Nome', 'Bonifico', 'Contanti', 'Quota', 'Resta da pagare', 'Note'].join(';')];
-    for (const o of lista()) righe.push([q(o.tel), q(o.nome), perTipo(o, 'bonifico'), perTipo(o, 'contanti'), dovuto(o), resto(o), q(o.note)].join(';'));
+    const righe = [['Telefono', 'Nome', 'Guida', 'Bonifico', 'Contanti', 'Quota', 'Resta da pagare', 'Da restituire', 'Note'].join(';')];
+    for (const o of lista()) righe.push([q(o.tel), q(o.nome), guida(o) ? 'sì' : '', perTipo(o, 'bonifico'), perTipo(o, 'contanti'), dovuto(o), resto(o), credito(o), q(o.note)].join(';'));
     scarica('festa.csv', '\ufeff' + righe.join('\n'), 'text/csv');
     const pag = [['Data', 'Telefono', 'Nome', 'Importo', 'Tipo', 'Incassato da'].join(';')];
     pag[0] += ';Annullato da;Annullato il';

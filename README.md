@@ -46,12 +46,21 @@ Se un telefono perde la connessione può continuare a lavorare: le modifiche par
 **Esporta Excel (CSV)** scarica due file: la lista delle persone con quanto hanno pagato,
 e l'elenco di tutti i pagamenti con chi li ha incassati.
 
+### Chi guida 🚗
+In **Gestione → Prezzi** si imposta il "Prezzo per chi guida" (lasciarlo vuoto se non è previsto).
+All'ingresso, su ogni persona compare il pulsante **🚗 Guida?**: chi vede la persona arrivare in macchina lo preme
+e il prezzo da pagare si abbassa subito. Se aveva già pagato il prezzo pieno con bonifico, l'app mostra
+**↩️ Restituisci X €** e registra la restituzione a nome di chi la fa.
+
+Tutti possono cambiare i prezzi: ogni modifica chiede conferma e finisce in cronologia (chi, quando, da quanto a quanto).
+
 Un pagamento annullato non sparisce: resta nella cronologia barrato, con chi l'ha annullato e quando.
 
 ## Organizzatore
 Chi crea la festa online è l'**organizzatore** e riceve un **PIN di 6 cifre** (visibile sempre in Gestione).
-Solo l'organizzatore può: cancellare tutta la lista, eliminare una persona, cambiare il prezzo, caricare un backup.
-Tutti gli altri possono aggiungere numeri, incassare, registrare bonifici e annullare pagamenti (che restano in cronologia).
+Solo l'organizzatore può: cancellare tutta la lista, eliminare una persona, caricare un backup
+(cioè rimettere la lista com'era in un file salvato prima con "Scarica backup": serve solo in caso di disastro).
+Tutti gli altri possono aggiungere numeri, cambiare i prezzi, segnare chi guida, incassare, registrare bonifici e annullare pagamenti (che restano in cronologia).
 Per gestire la festa da un altro telefono: apri il link, vai in Gestione e inserisci il PIN.
 
 > Il blocco è dentro l'app: basta per evitare errori e pasticci, ma chi ha il link e sa programmare
