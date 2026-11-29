@@ -27,16 +27,23 @@ Dopo un minuto l'app è su `https://<utente>.github.io/<repository>/`.
    `https://nome-progetto-default-rtdb.europe-west1.firebasedatabase.app`. Copialo.
 
 ## 3. Usare l'app
-1. Apri l'app → **Gestione** → incolla l'indirizzo del database → **Crea festa online**.
-2. **Aggiungi numeri**: incolla qualsiasi testo che contiene numeri, oppure carica un file:
-   - contatti esportati dalla rubrica (`.vcf`): vengono presi anche i nomi;
-   - una chat WhatsApp esportata (`.txt`);
-   - un foglio Excel salvato come `.csv`;
-   - su Android con Chrome c'è anche il pulsante **Dalla rubrica**.
+1. Al primo avvio ognuno scrive il **proprio nome o soprannome** (si può cambiare toccando 👤 in alto).
+2. **Gestione** → incolla l'indirizzo del database → **Crea festa online** (lo fa solo l'organizzatore).
+3. **Aggiungi numeri**: incolla qualsiasi testo che contiene numeri, oppure carica un file
+   (contatti `.vcf`, chat WhatsApp `.txt`, Excel salvato come `.csv`; su Android c'è anche **Dalla rubrica**).
    L'app mostra i numeri trovati e scegli quali aggiungere.
-3. Quando arriva un bonifico: cerca il numero → **Modifica** → "Pagato con bonifico".
-4. **Condividi link per l'ingresso** e mandalo su WhatsApp. Chi lo apre è collegato alla stessa lista.
-5. All'ingresso si cercano le ultime cifre del numero: ✅ pagato / 🟡 parziale / ❌ da pagare. "Incassa" segna i contanti.
+4. **Condividi link** e mandalo su WhatsApp a chi deve usare l'app: chi lo apre è collegato alla stessa lista.
+5. **Ingresso**: si cercano le ultime cifre del numero → ✅ pagato / 🟡 parziale / ❌ da pagare.
+   - **Incassa** registra il resto in contanti a nome di chi sta usando il telefono.
+   - **Modifica** permette di registrare un importo diverso o un bonifico, e di annullare un pagamento sbagliato (✕).
+6. **Riepilogo**: totale incassato, quanto manca, contanti e bonifici, quanti contanti ha in mano ciascuno
+   e l'elenco degli ultimi pagamenti con chi li ha incassati.
 
-Se un telefono perde la connessione può continuare a lavorare: le modifiche partono appena torna la rete
-(in alto compare "🟡 N modifiche da inviare").
+Ogni pagamento è salvato separatamente con importo, tipo, chi l'ha incassato e quando:
+più persone possono incassare contemporaneamente senza sovrascriversi.
+Se un telefono perde la connessione può continuare a lavorare: le modifiche partono appena torna la rete.
+
+**Esporta Excel (CSV)** scarica due file: la lista delle persone con quanto hanno pagato,
+e l'elenco di tutti i pagamenti con chi li ha incassati.
+
+> Chiunque abbia il link può vedere e modificare tutto: mandalo solo alle persone di cui ti fidi.

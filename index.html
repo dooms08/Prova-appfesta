@@ -61,6 +61,17 @@
   code { font-size: 13px; }
   dialog { border: none; border-radius: 16px; padding: 16px; width: min(94vw, 460px); background: var(--card); color: var(--text); }
   dialog::backdrop { background: rgba(0,0,0,.5); }
+  .chip { padding: 6px 10px; border-radius: 999px; font-size: 14px; white-space: nowrap; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }
+  #benvenuto { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #benvenuto .card { width: 100%; max-width: 420px; padding: 20px; }
+  #benvenuto h2 { font-size: 22px; margin: 0 0 6px; }
+  .big { font-size: 34px; font-weight: 800; margin: 2px 0; }
+  .bar { height: 10px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 8px 0 4px; }
+  .bar > div { height: 100%; background: var(--ok); }
+  .riga { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .riga:last-child { border-bottom: none; }
+  .riga > :last-child { text-align: right; white-space: nowrap; }
+  .x { padding: 2px 10px; flex: none; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   .toast.show { opacity: 1; }
@@ -69,11 +80,12 @@
 <body>
 <header>
   <div class="top">
-    <h1>🎉 Cassa Festa</h1>
-    <span id="sync"></span>
+    <div><h1>🎉 Cassa Festa</h1><div id="sync"></div></div>
+    <button id="btn-me" class="chip" title="Cambia nome"></button>
   </div>
   <div class="tabs">
     <button id="tab-ingresso" class="on">Ingresso</button>
+    <button id="tab-riepilogo">Riepilogo</button>
     <button id="tab-gestione">Gestione</button>
   </div>
 </header>
@@ -93,6 +105,21 @@
     </div>
     <div id="risultati"></div>
     <button id="btn-nuovo-ingresso" class="hidden" style="width:100%">+ Aggiungi questo numero alla lista</button>
+  </section>
+
+  <!-- ===================== RIEPILOGO ===================== -->
+  <section id="v-riepilogo" class="hidden">
+    <div class="card">
+      <div class="muted">Totale incassato</div>
+      <div class="big" id="r-totale"></div>
+      <div class="bar"><div id="r-bar"></div></div>
+      <div class="muted" id="r-atteso"></div>
+    </div>
+    <div class="stats" id="r-stats"></div>
+    <h2>👥 Chi ha incassato</h2>
+    <div class="card" id="r-persone"></div>
+    <h2>🕒 Ultimi pagamenti</h2>
+    <div class="card" id="r-ultimi"></div>
   </section>
 
   <!-- ===================== GESTIONE ===================== -->
@@ -148,7 +175,7 @@
     <div class="row">
       <button id="btn-export-json">Scarica backup</button>
       <button id="btn-import-json">Carica backup</button>
-      <button id="btn-export-csv">Esporta CSV</button>
+      <button id="btn-export-csv">Esporta Excel (CSV)</button>
     </div>
     <input id="file-json" type="file" accept=".json,application/json" class="hidden">
 
@@ -162,12 +189,16 @@
   <form method="dialog">
     <div class="tel" id="d-tel"></div>
     <div id="d-stato" style="margin:6px 0 10px"></div>
-    <label for="d-nome">Nome (facoltativo)</label>
+    <label for="d-nome">Nome di chi paga (facoltativo)</label>
     <input id="d-nome" autocomplete="off">
+    <label>Pagamenti</label>
+    <div id="d-pagamenti"></div>
+    <label for="d-importo">Registra un pagamento (a nome tuo)</label>
     <div class="row">
-      <div><label for="d-iban">Pagato con bonifico €</label><input id="d-iban" type="number" min="0" step="0.5" inputmode="decimal"></div>
-      <div><label for="d-cassa">Pagato in contanti €</label><input id="d-cassa" type="number" min="0" step="0.5" inputmode="decimal"></div>
+      <input id="d-importo" type="number" min="0" step="0.5" inputmode="decimal" placeholder="€">
+      <select id="d-tipo"><option value="contanti">💶 Contanti</option><option value="bonifico">🏦 Bonifico</option></select>
     </div>
+    <button id="d-registra" type="button" class="primary" style="width:100%;margin-top:8px">Registra pagamento</button>
     <label for="d-quota">Quota dovuta € (vuoto = prezzo standard)</label>
     <input id="d-quota" type="number" min="0" step="0.5" inputmode="decimal">
     <label for="d-note">Note</label>
@@ -179,6 +210,15 @@
     <button id="d-elimina" type="button" class="danger" style="width:100%;margin-top:8px">Elimina dalla lista</button>
   </form>
 </dialog>
+
+<div id="benvenuto" class="hidden">
+  <form class="card" id="benvenuto-form">
+    <h2>🎉 Benvenuto!</h2>
+    <p class="muted">Scrivi il tuo nome o un soprannome. Servirà a sapere chi ha incassato i soldi.</p>
+    <input id="nick" maxlength="30" autocomplete="nickname" placeholder="Il tuo nome" required>
+    <button class="primary" style="width:100%;margin-top:10px">Entra</button>
+  </form>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -194,7 +234,9 @@
   /* =====================================================================
      DATI
      R   = copia dei dati (quella del server se collegati, altrimenti locale)
-           forma: { root: { prezzo, ospiti: { "3331234567": {nome, iban, cassa, quota, note, ts} } } }
+           forma: { root: { prezzo, ospiti: { "3331234567": {nome, quota, note, ts,
+                    pagamenti: { "<id>": {importo, tipo: "contanti"|"bonifico", da: "<chi ha incassato>", ts} } } } } }
+           (iban/cassa sono i campi delle versioni precedenti: vengono letti come pagamenti senza autore)
      Q   = modifiche fatte su questo telefono non ancora arrivate al server
      T   = quello che si vede = R + Q
      ===================================================================== */
@@ -367,7 +409,43 @@
   const eur = (n) => (Math.round(n * 100) / 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' €';
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dovuto = (o) => (o.quota != null && o.quota !== '' ? Number(o.quota) : Number(T.prezzo) || 0);
-  const pagato = (o) => (Number(o.iban) || 0) + (Number(o.cassa) || 0);
+  function pagamenti(o) {
+    const out = [];
+    if (+o.iban) out.push({ id: '_iban', importo: +o.iban, tipo: 'bonifico', da: '', ts: 0, vecchio: 'iban' });
+    if (+o.cassa) out.push({ id: '_cassa', importo: +o.cassa, tipo: 'contanti', da: '', ts: 0, vecchio: 'cassa' });
+    for (const [id, p] of Object.entries(o.pagamenti || {})) if (p) out.push({ ...p, id, importo: Number(p.importo) || 0 });
+    return out.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
+  const somma = (arr) => arr.reduce((a, p) => a + p.importo, 0);
+  const pagato = (o) => somma(pagamenti(o));
+  const perTipo = (o, t) => somma(pagamenti(o).filter((p) => p.tipo === t));
+  const idCasuale = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const icona = (t) => (t === 'bonifico' ? '🏦' : '💶');
+  const quando = (ts) => (ts ? new Date(ts).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  function nuovoPagamento(importo, tipo) { return { importo, tipo, da: me(), ts: Date.now() }; }
+  function registraPagamento(tel, importo, tipo) {
+    modifica({ m: 'PUT', p: `ospiti/${tel}/pagamenti/${idCasuale()}`, b: nuovoPagamento(importo, tipo) });
+  }
+
+  // ---------- chi sta usando l'app ----------
+  const K_NICK = 'cassa-festa-nick';
+  const me = () => ls.get(K_NICK) || '';
+  function mostraMe() { $('btn-me').textContent = '👤 ' + (me() || '?'); }
+  function chiediNome() {
+    $('nick').value = me();
+    $('benvenuto').classList.remove('hidden');
+    setTimeout(() => $('nick').focus(), 50);
+  }
+  $('benvenuto-form').onsubmit = (e) => {
+    e.preventDefault();
+    const n = $('nick').value.trim().replace(/\s+/g, ' ');
+    if (!n) return;
+    ls.set(K_NICK, n); mostraMe();
+    $('benvenuto').classList.add('hidden');
+    toast('Ciao ' + n + '!');
+    render();
+  };
+  $('btn-me').onclick = chiediNome;
   const resto = (o) => Math.max(0, dovuto(o) - pagato(o));
   const lista = () => Object.entries(T.ospiti).map(([tel, o]) => ({ ...o, tel }));
   function stato(o) {
@@ -385,14 +463,15 @@
      TAB
      ===================================================================== */
   function tab(name) {
-    $('v-ingresso').classList.toggle('hidden', name !== 'ingresso');
-    $('v-gestione').classList.toggle('hidden', name !== 'gestione');
-    $('tab-ingresso').classList.toggle('on', name === 'ingresso');
-    $('tab-gestione').classList.toggle('on', name === 'gestione');
+    for (const t of ['ingresso', 'riepilogo', 'gestione']) {
+      $('v-' + t).classList.toggle('hidden', name !== t);
+      $('tab-' + t).classList.toggle('on', name === t);
+    }
     render();
   }
   $('tab-ingresso').onclick = () => tab('ingresso');
   $('tab-gestione').onclick = () => tab('gestione');
+  $('tab-riepilogo').onclick = () => tab('riepilogo');
 
   /* =====================================================================
      INGRESSO
@@ -429,7 +508,7 @@
       html += `<div class="card" data-tel="${esc(o.tel)}">
         <div class="row"><div><div class="tel">${esc(fmtTel(o.tel))}</div>${o.nome ? `<div>${esc(o.nome)}</div>` : ''}</div>
           <div style="flex:none;white-space:nowrap"><span class="badge ${s.cls}">${s.txt}</span></div></div>
-        <div class="muted" style="margin-top:4px">Bonifico: ${eur(o.iban || 0)} · Contanti: ${eur(o.cassa || 0)} · Quota: ${eur(dovuto(o))}${o.note ? ' · ' + esc(o.note) : ''}</div>
+        <div class="muted" style="margin-top:4px">Quota ${eur(dovuto(o))}${pagamenti(o).map((p) => ` · ${icona(p.tipo)} ${eur(p.importo)}${p.da ? ' (' + esc(p.da) + ')' : ''}`).join('')}${o.note ? ' · ' + esc(o.note) : ''}</div>
         <div class="row" style="margin-top:8px">
           ${r > 0 ? `<button class="primary" data-act="incassa">💶 Incassa ${eur(r)}</button>` : ''}
           <button data-act="apri">Modifica</button>
@@ -442,6 +521,47 @@
     const puo = qd.length >= 9 && !T.ospiti[qd];
     nuovo.classList.toggle('hidden', !puo);
     if (puo) nuovo.textContent = '+ Aggiungi ' + fmtTel(qd) + ' alla lista';
+    renderRiepilogo(tutti);
+    if (corrente && $('dlg').open) renderPagamentiDlg();
+  }
+
+  /* =====================================================================
+     RIEPILOGO
+     ===================================================================== */
+  function renderRiepilogo(tutti) {
+    const tot = somma(tutti.flatMap(pagamenti));
+    const atteso = tutti.reduce((a, o) => a + dovuto(o), 0);
+    const contanti = tutti.reduce((a, o) => a + perTipo(o, 'contanti'), 0);
+    const bonifici = tutti.reduce((a, o) => a + perTipo(o, 'bonifico'), 0);
+    const mancano = tutti.reduce((a, o) => a + resto(o), 0);
+    $('r-totale').textContent = eur(tot);
+    $('r-bar').style.width = (atteso ? Math.min(100, (tot / atteso) * 100) : 0) + '%';
+    $('r-atteso').textContent = `su ${eur(atteso)} attesi da ${tutti.length} persone · ${tutti.filter((o) => resto(o) <= 0).length} hanno pagato tutto`;
+    $('r-stats').innerHTML =
+      `<div class="stat"><b>${eur(contanti)}</b><span class="muted">💶 contanti</span></div>` +
+      `<div class="stat"><b>${eur(bonifici)}</b><span class="muted">🏦 bonifici</span></div>` +
+      `<div class="stat"><b>${eur(mancano)}</b><span class="muted">da incassare</span></div>`;
+
+    const tuttiPag = tutti.flatMap((o) => pagamenti(o).map((p) => ({ ...p, ospite: o })));
+    const per = new Map();
+    for (const p of tuttiPag) {
+      const k = p.da || 'Non indicato';
+      const x = per.get(k) || { n: 0, contanti: 0, bonifico: 0 };
+      x.n++; x[p.tipo === 'bonifico' ? 'bonifico' : 'contanti'] += p.importo;
+      per.set(k, x);
+    }
+    $('r-persone').innerHTML = per.size ? [...per.entries()]
+      .sort((a, b) => (b[1].contanti + b[1].bonifico) - (a[1].contanti + a[1].bonifico))
+      .map(([nome, x]) => `<div class="riga"><div><b>${esc(nome)}</b>${nome === me() ? ' <span class="muted">(tu)</span>' : ''}<br>
+        <span class="muted">${x.n} pagament${x.n === 1 ? 'o' : 'i'}${x.bonifico ? ' · 🏦 ' + eur(x.bonifico) + ' bonifici' : ''}</span></div>
+        <div><b>${eur(x.contanti)}</b><br><span class="muted">contanti in mano</span></div></div>`).join('')
+      : '<p class="muted">Ancora nessun pagamento.</p>';
+
+    const ultimi = tuttiPag.filter((p) => p.ts).sort((a, b) => b.ts - a.ts).slice(0, 30);
+    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map((p) => `<div class="riga"><div>
+        ${esc(p.ospite.nome || fmtTel(p.ospite.tel))}<br><span class="muted">${quando(p.ts)} · incassato da ${esc(p.da || '?')}</span></div>
+        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`).join('')
+      : '<p class="muted">Ancora nessun pagamento.</p>';
   }
   $('q').addEventListener('input', render);
   $('filtro').addEventListener('change', render);
@@ -453,14 +573,14 @@
     if (btn.dataset.act === 'incassa') {
       const r = resto(o);
       if (!confirm(`Confermi di aver ricevuto ${eur(r)} in contanti da ${fmtTel(tel)}${o.nome ? ' (' + o.nome + ')' : ''}?`)) return;
-      modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { cassa: (Number(o.cassa) || 0) + r, ts: Date.now() } });
+      registraPagamento(tel, r, 'contanti');
       toast('Incassati ' + eur(r));
     } else apri(tel);
   });
   $('btn-nuovo-ingresso').onclick = () => {
     const tel = normTel($('q').value);
     if (!tel || T.ospiti[tel]) return;
-    modifica({ m: 'PUT', p: 'ospiti/' + tel, b: { nome: '', iban: 0, cassa: 0, note: 'aggiunto all\'ingresso', ts: Date.now() } });
+    modifica({ m: 'PUT', p: 'ospiti/' + tel, b: { nome: '', note: 'aggiunto all\'ingresso da ' + me(), ts: Date.now() } });
     apri(tel);
   };
 
@@ -475,8 +595,9 @@
     const s = stato(o);
     $('d-stato').innerHTML = `<span class="badge ${s.cls}">${s.txt}</span>`;
     $('d-nome').value = o.nome || '';
-    $('d-iban').value = o.iban || '';
-    $('d-cassa').value = o.cassa || '';
+    $('d-importo').value = resto(o) || '';
+    $('d-tipo').value = 'contanti';
+    renderPagamentiDlg();
     $('d-quota').value = o.quota ?? '';
     $('d-note').value = o.note || '';
     $('dlg').showModal();
@@ -485,12 +606,39 @@
     if ($('dlg').returnValue === 'save' && corrente) {
       const qv = $('d-quota').value.trim();
       modifica({ m: 'PATCH', p: 'ospiti/' + corrente, b: {
-        nome: $('d-nome').value.trim(), iban: num($('d-iban').value), cassa: num($('d-cassa').value),
+        nome: $('d-nome').value.trim(),
         quota: qv === '' ? null : num(qv), note: $('d-note').value.trim(), ts: Date.now() } });
       toast('Salvato');
     }
     corrente = null; render();
   });
+  function renderPagamentiDlg() {
+    const o = T.ospiti[corrente]; if (!o) return;
+    const s = stato({ ...o, tel: corrente });
+    $('d-stato').innerHTML = `<span class="badge ${s.cls}">${s.txt}</span>`;
+    const ps = pagamenti(o);
+    $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga"><div>${icona(p.tipo)} <b>${eur(p.importo)}</b> ${p.tipo}<br>
+        <span class="muted">${p.da ? 'incassato da ' + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}</span></div>
+        <button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button></div>`).join('')
+      : '<p class="muted" style="margin:4px 0">Nessun pagamento.</p>';
+  }
+  $('d-pagamenti').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]'); if (!b || !corrente) return;
+    const p = pagamenti(T.ospiti[corrente]).find((x) => x.id === b.dataset.id); if (!p) return;
+    if (!confirm(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' incassato da ' + p.da : ''}?`)) return;
+    if (p.vecchio) modifica({ m: 'PATCH', p: 'ospiti/' + corrente, b: { [p.vecchio]: 0 } });
+    else modifica({ m: 'DELETE', p: `ospiti/${corrente}/pagamenti/${p.id}` });
+    toast('Pagamento annullato');
+  });
+  $('d-registra').onclick = () => {
+    const imp = num($('d-importo').value);
+    if (!imp || !corrente) { $('d-importo').focus(); return; }
+    const tipo = $('d-tipo').value;
+    if (!confirm(`Registrare ${eur(imp)} (${tipo}) incassati da te, ${me()}?`)) return;
+    registraPagamento(corrente, imp, tipo);
+    $('d-importo').value = resto({ ...T.ospiti[corrente], tel: corrente }) || '';
+    toast('Registrati ' + eur(imp));
+  };
   $('d-elimina').onclick = () => {
     if (!corrente || !confirm('Eliminare ' + fmtTel(corrente) + ' dalla lista?')) return;
     modifica({ m: 'DELETE', p: 'ospiti/' + corrente });
@@ -567,7 +715,7 @@
     }
     candidati = [...visti.values()].map((c) => {
       const o = T.ospiti[c.tel];
-      return { ...c, esiste: !!o, aggiorna: !!o && ((c.nome && !o.nome) || !!c.iban) };
+      return { ...c, esiste: !!o, aggiorna: !!o && ((c.nome && !o.nome) || (!!c.iban && !perTipo(o, 'bonifico'))) };
     });
     if (!candidati.length) { toast('Non ho trovato numeri di cellulare'); return; }
     const nuovi = candidati.filter((c) => !c.esiste).length;
@@ -595,11 +743,15 @@
     $('anteprima-lista').querySelectorAll('input:checked').forEach((x) => {
       const c = candidati[+x.dataset.i];
       const o = T.ospiti[c.tel];
-      if (!o) { body[c.tel] = { nome: c.nome || '', iban: c.iban || 0, cassa: 0, note: '', ts: Date.now() }; nuovi++; }
+      if (!o) {
+        body[c.tel] = { nome: c.nome || '', note: '', ts: Date.now() };
+        if (c.iban) body[c.tel].pagamenti = { [idCasuale()]: nuovoPagamento(c.iban, 'bonifico') };
+        nuovi++;
+      }
       else {
         // aggiorno solo i campi, così non tocco i contanti già segnati da altri
         if (c.nome && !o.nome) body[c.tel + '/nome'] = c.nome;
-        if (c.iban) body[c.tel + '/iban'] = c.iban;
+        if (c.iban && !perTipo(o, 'bonifico')) body[`${c.tel}/pagamenti/${idCasuale()}`] = nuovoPagamento(c.iban, 'bonifico');
         agg++;
       }
     });
@@ -656,8 +808,12 @@
   $('btn-export-csv').onclick = () => {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const righe = [['Telefono', 'Nome', 'Bonifico', 'Contanti', 'Quota', 'Resta da pagare', 'Note'].join(';')];
-    for (const o of lista()) righe.push([q(o.tel), q(o.nome), o.iban || 0, o.cassa || 0, dovuto(o), resto(o), q(o.note)].join(';'));
-    scarica('festa.csv', '﻿' + righe.join('\n'), 'text/csv');
+    for (const o of lista()) righe.push([q(o.tel), q(o.nome), perTipo(o, 'bonifico'), perTipo(o, 'contanti'), dovuto(o), resto(o), q(o.note)].join(';'));
+    scarica('festa.csv', '\ufeff' + righe.join('\n'), 'text/csv');
+    const pag = [['Data', 'Telefono', 'Nome', 'Importo', 'Tipo', 'Incassato da'].join(';')];
+    for (const o of lista()) for (const p of pagamenti(o))
+      pag.push([q(p.ts ? new Date(p.ts).toLocaleString('it-IT') : ''), q(o.tel), q(o.nome), p.importo, p.tipo, q(p.da)].join(';'));
+    setTimeout(() => scarica('pagamenti.csv', '\ufeff' + pag.join('\n'), 'text/csv'), 300);
   };
   $('btn-reset').onclick = () => {
     if (!confirm('Cancellare TUTTI gli ospiti?' + (cfg ? '\nAttenzione: spariscono da tutti i telefoni collegati!' : ''))) return;
@@ -667,6 +823,8 @@
 
   /* ===================================================================== */
   derive();
+  mostraMe();
+  if (!me()) chiediNome();
   window.addEventListener('hashchange', leggiHash);
   leggiHash();
   render();
