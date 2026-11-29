@@ -34,7 +34,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
   button.danger { color: var(--ko); }
-  button:disabled { opacity: .5; }
+  button:disabled, input:disabled { opacity: .5; }
   input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
   input[type=checkbox] { width: 22px; height: 22px; flex: none; }
   textarea { min-height: 110px; }
@@ -72,6 +72,9 @@
   .riga:last-child { border-bottom: none; }
   .riga > :last-child { text-align: right; white-space: nowrap; }
   .x { padding: 2px 10px; flex: none; }
+  .annullato { opacity: .55; }
+  .annullato b { text-decoration: line-through; }
+  .pin { font-size: 28px; font-weight: 800; letter-spacing: 6px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   .toast.show { opacity: 1; }
@@ -140,6 +143,8 @@
       <button id="btn-scollega" style="width:100%;margin-top:8px">Scollega questo telefono</button>
     </div>
 
+    <div id="org-box" class="card hidden"></div>
+
     <h2>💶 Prezzo a persona</h2>
     <div class="row">
       <input id="prezzo" type="number" min="0" step="0.5" inputmode="decimal">
@@ -174,13 +179,14 @@
     <h2>💾 Backup</h2>
     <div class="row">
       <button id="btn-export-json">Scarica backup</button>
-      <button id="btn-import-json">Carica backup</button>
+      <button id="btn-import-json" class="solo-org">Carica backup</button>
       <button id="btn-export-csv">Esporta Excel (CSV)</button>
     </div>
     <input id="file-json" type="file" accept=".json,application/json" class="hidden">
 
     <h2>Zona pericolosa</h2>
-    <button id="btn-reset" class="danger" style="width:100%">Cancella tutti gli ospiti</button>
+    <p class="muted solo-org-nota hidden">🔒 Solo l'organizzatore può cancellare la lista, eliminare persone, cambiare il prezzo e caricare un backup.</p>
+    <button id="btn-reset" class="danger solo-org" style="width:100%">Cancella tutti gli ospiti</button>
   </section>
 </main>
 
@@ -207,7 +213,7 @@
       <button value="cancel" formnovalidate>Chiudi</button>
       <button value="save" class="primary">Salva</button>
     </div>
-    <button id="d-elimina" type="button" class="danger" style="width:100%;margin-top:8px">Elimina dalla lista</button>
+    <button id="d-elimina" type="button" class="danger solo-org" style="width:100%;margin-top:8px">Elimina dalla lista</button>
   </form>
 </dialog>
 
@@ -340,6 +346,57 @@
     $('cloud-on').classList.toggle('hidden', !cfg);
   }
 
+  /* ---------- organizzatore ---------- */
+  const isOrg = () => !cfg || !!cfg.admin;      // senza festa online il telefono è tuo: puoi tutto
+  async function hashPin(code, pin) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cassa-festa:' + code + ':' + pin));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function soloOrg() {
+    if (isOrg()) return true;
+    alert('Solo l\'organizzatore della festa può farlo.');
+    return false;
+  }
+  function aggiornaPermessi() {
+    const org = isOrg();
+    document.querySelectorAll('.solo-org').forEach((el) => el.classList.toggle('hidden', !org));
+    document.querySelectorAll('.solo-org-nota').forEach((el) => el.classList.toggle('hidden', org));
+    $('prezzo').disabled = !org;
+    const box = $('org-box');
+    if (!cfg) { box.classList.add('hidden'); box.dataset.modo = ''; return; }
+    box.classList.remove('hidden');
+    const modo = cfg.admin ? 'org' : T.adminHash ? 'pin' : 'nessuno';
+    if (box.dataset.modo === modo) return;     // non ridisegno (non perdo il PIN che si sta scrivendo)
+    box.dataset.modo = modo;
+    if (cfg.admin) {
+      box.innerHTML = `<b>👑 Sei l'organizzatore</b>
+        <p class="muted" style="margin:6px 0">Il tuo PIN serve solo per gestire la festa da un altro telefono. Non darlo a nessuno.</p>
+        <div class="pin">${cfg.pin ? esc(cfg.pin) : '••••••'}</div>`;
+    } else if (!T.adminHash) {
+      box.innerHTML = `<b>👑 Nessun organizzatore</b>
+        <p class="muted" style="margin:6px 0">Questa festa è stata creata con una versione precedente e non ha ancora un organizzatore.</p>
+        <button id="btn-diventa-org" class="primary" style="width:100%">Diventa organizzatore</button>`;
+      $('btn-diventa-org').onclick = async () => {
+        if (!confirm('Diventare l\'organizzatore di questa festa? Solo tu potrai cancellare la lista.')) return;
+        const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        modifica({ m: 'PATCH', p: '', b: { adminHash: await hashPin(cfg.code, pin) } });
+        cfg.admin = true; cfg.pin = pin; ls.set(K_CFG, cfg); render();
+        alert('Il tuo PIN da organizzatore è: ' + pin);
+      };
+    } else {
+      box.innerHTML = `<b>👑 Sei l'organizzatore?</b>
+        <p class="muted" style="margin:6px 0">Inserisci il PIN per sbloccare le funzioni riservate su questo telefono.</p>
+        <div class="row"><input id="pin-in" inputmode="numeric" maxlength="6" placeholder="PIN" autocomplete="off">
+        <button id="btn-pin" style="flex:none">Sblocca</button></div>`;
+      $('btn-pin').onclick = async () => {
+        const pin = $('pin-in').value.trim();
+        if (pin && (await hashPin(cfg.code, pin)) === T.adminHash) {
+          cfg.admin = true; cfg.pin = pin; ls.set(K_CFG, cfg); render(); toast('Sbloccato: sei l\'organizzatore');
+        } else toast('PIN sbagliato');
+      };
+    }
+  }
+
   function codiceCasuale() {
     const a = 'abcdefghijkmnpqrstuvwxyz23456789', b = new Uint8Array(16);
     crypto.getRandomValues(b);
@@ -352,20 +409,23 @@
   $('btn-crea').onclick = async () => {
     const db = normDb($('db-url').value);
     if (!db) { alert('Indirizzo non valido. Copialo dalla pagina "Realtime Database" di Firebase.'); return; }
-    const nuovo = { db, code: codiceCasuale() };
+    const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+    const nuovo = { db, code: codiceCasuale(), admin: true, pin };
     const btn = $('btn-crea'); btn.disabled = true; btn.textContent = 'Collegamento…';
     try {
-      const r = await fetch(`${db}/feste/${nuovo.code}.json`, { method: 'PUT', body: JSON.stringify({ prezzo: T.prezzo, ospiti: T.ospiti }) });
+      const r = await fetch(`${db}/feste/${nuovo.code}.json`, { method: 'PUT', body: JSON.stringify({ prezzo: T.prezzo, ospiti: T.ospiti, adminHash: await hashPin(nuovo.code, pin) }) });
       if (r.status === 401 || r.status === 403) throw new Error('Accesso negato: hai incollato le regole del database e premuto "Pubblica"?');
       if (!r.ok) throw new Error('Il database ha risposto con errore ' + r.status);
       cfg = nuovo; ls.set(K_CFG, cfg); Q = []; persist();
-      collega(); toast('Festa online creata!');
+      collega();
+      alert(`Festa online creata!\n\nIl tuo PIN da organizzatore è: ${pin}\n\nTienilo per te: serve solo se vuoi gestire la festa da un altro telefono. Lo ritrovi in Gestione.`);
     } catch (e) {
       alert('Non riesco a collegarmi.\n' + (e.message.startsWith('Failed') || e.name === 'TypeError' ? 'Controlla l\'indirizzo e la connessione.' : e.message));
     } finally { btn.disabled = false; btn.textContent = 'Crea festa online'; statoSync(); }
   };
   $('btn-scollega').onclick = () => {
     if (Q.length && !confirm(`Ci sono ${Q.length} modifiche non ancora inviate che andranno perse. Continuare?`)) return;
+    if (cfg.admin && cfg.pin && !confirm(`Sei l'organizzatore: segnati il PIN ${cfg.pin}, ti servirà per ricollegarti come organizzatore. Continuare?`)) return;
     if (!confirm('Scollegare questo telefono? La lista resterà qui ma non si aggiornerà più.')) return;
     cfg = null; Q = []; localStorage.removeItem(K_CFG); persist(); collega(); derive(); render();
   };
@@ -374,7 +434,7 @@
   const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
   $('btn-link').onclick = async () => {
-    const link = location.href.split('#')[0] + '#f=' + b64(JSON.stringify(cfg));
+    const link = location.href.split('#')[0] + '#f=' + b64(JSON.stringify({ db: cfg.db, code: cfg.code }));
     if (navigator.share) {
       try { await navigator.share({ title: 'Cassa Festa – ingresso', url: link }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
@@ -391,7 +451,7 @@
     if (cfg && cfg.db === c.db && cfg.code === c.code) { toast('Già collegato a questa festa'); return; }
     const n = Object.keys(T.ospiti).length;
     if (n && !confirm(`Collegarti alla festa online?\nLa lista attuale su questo telefono (${n} persone) verrà sostituita da quella condivisa.`)) return;
-    cfg = c; ls.set(K_CFG, cfg); Q = []; R = { root: {} }; persist(); derive(); render(); collega();
+    cfg = { db: c.db, code: c.code }; ls.set(K_CFG, cfg); Q = []; R = { root: {} }; persist(); derive(); render(); collega();
     toast('Collegato! La lista si aggiorna da sola');
   }
 
@@ -409,11 +469,12 @@
   const eur = (n) => (Math.round(n * 100) / 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' €';
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dovuto = (o) => (o.quota != null && o.quota !== '' ? Number(o.quota) : Number(T.prezzo) || 0);
-  function pagamenti(o) {
+  // pagamenti validi; con tutti=true anche quelli annullati (per la cronologia)
+  function pagamenti(o, tutti = false) {
     const out = [];
     if (+o.iban) out.push({ id: '_iban', importo: +o.iban, tipo: 'bonifico', da: '', ts: 0, vecchio: 'iban' });
     if (+o.cassa) out.push({ id: '_cassa', importo: +o.cassa, tipo: 'contanti', da: '', ts: 0, vecchio: 'cassa' });
-    for (const [id, p] of Object.entries(o.pagamenti || {})) if (p) out.push({ ...p, id, importo: Number(p.importo) || 0 });
+    for (const [id, p] of Object.entries(o.pagamenti || {})) if (p && (tutti || !p.annullato)) out.push({ ...p, id, importo: Number(p.importo) || 0 });
     return out.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   }
   const somma = (arr) => arr.reduce((a, p) => a + p.importo, 0);
@@ -522,6 +583,7 @@
     nuovo.classList.toggle('hidden', !puo);
     if (puo) nuovo.textContent = '+ Aggiungi ' + fmtTel(qd) + ' alla lista';
     renderRiepilogo(tutti);
+    aggiornaPermessi();
     if (corrente && $('dlg').open) renderPagamentiDlg();
   }
 
@@ -557,10 +619,22 @@
         <div><b>${eur(x.contanti)}</b><br><span class="muted">contanti in mano</span></div></div>`).join('')
       : '<p class="muted">Ancora nessun pagamento.</p>';
 
-    const ultimi = tuttiPag.filter((p) => p.ts).sort((a, b) => b.ts - a.ts).slice(0, 30);
-    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map((p) => `<div class="riga"><div>
-        ${esc(p.ospite.nome || fmtTel(p.ospite.tel))}<br><span class="muted">${quando(p.ts)} · incassato da ${esc(p.da || '?')}</span></div>
-        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`).join('')
+    // cronologia: ogni pagamento e ogni annullamento, dal più recente
+    const eventi = [];
+    for (const o of tutti) for (const p of pagamenti(o, true)) {
+      if (p.ts) eventi.push({ ts: p.ts, p, o, tipo: 'pag' });
+      if (p.annullato) eventi.push({ ts: p.annullato.ts, p, o, tipo: 'ann' });
+    }
+    const ultimi = eventi.sort((a, b) => b.ts - a.ts).slice(0, 50);
+    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map(({ p, o, tipo }) => {
+      const chi = esc(o.nome || fmtTel(o.tel)) + (o.nome ? ` <span class="muted">${esc(fmtTel(o.tel))}</span>` : '');
+      if (tipo === 'ann') return `<div class="riga annullato"><div>${chi}<br>
+        <span class="muted">${quando(p.annullato.ts)} · ❌ annullato da ${esc(p.annullato.da || '?')}</span></div>
+        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`;
+      return `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${chi}<br>
+        <span class="muted">${quando(p.ts)} · incassato da ${esc(p.da || '?')}${p.annullato ? ' · poi annullato' : ''}</span></div>
+        <div><b>${icona(p.tipo)} ${eur(p.importo)}</b></div></div>`;
+    }).join('')
       : '<p class="muted">Ancora nessun pagamento.</p>';
   }
   $('q').addEventListener('input', render);
@@ -616,10 +690,11 @@
     const o = T.ospiti[corrente]; if (!o) return;
     const s = stato({ ...o, tel: corrente });
     $('d-stato').innerHTML = `<span class="badge ${s.cls}">${s.txt}</span>`;
-    const ps = pagamenti(o);
-    $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga"><div>${icona(p.tipo)} <b>${eur(p.importo)}</b> ${p.tipo}<br>
-        <span class="muted">${p.da ? 'incassato da ' + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}</span></div>
-        <button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button></div>`).join('')
+    const ps = pagamenti(o, true);
+    $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${icona(p.tipo)} <b>${eur(p.importo)}</b> ${p.tipo}<br>
+        <span class="muted">${p.da ? 'incassato da ' + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}
+        ${p.annullato ? `<br>❌ annullato da ${esc(p.annullato.da || '?')} · ${quando(p.annullato.ts)}` : ''}</span></div>
+        ${p.annullato ? '' : `<button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button>`}</div>`).join('')
       : '<p class="muted" style="margin:4px 0">Nessun pagamento.</p>';
   }
   $('d-pagamenti').addEventListener('click', (e) => {
@@ -627,7 +702,8 @@
     const p = pagamenti(T.ospiti[corrente]).find((x) => x.id === b.dataset.id); if (!p) return;
     if (!confirm(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' incassato da ' + p.da : ''}?`)) return;
     if (p.vecchio) modifica({ m: 'PATCH', p: 'ospiti/' + corrente, b: { [p.vecchio]: 0 } });
-    else modifica({ m: 'DELETE', p: `ospiti/${corrente}/pagamenti/${p.id}` });
+    else modifica({ m: 'PATCH', p: `ospiti/${corrente}/pagamenti/${p.id}`, b: { annullato: { da: me(), ts: Date.now() } } });
+    $('d-importo').value = resto({ ...T.ospiti[corrente], tel: corrente }) || '';
     toast('Pagamento annullato');
   });
   $('d-registra').onclick = () => {
@@ -640,6 +716,7 @@
     toast('Registrati ' + eur(imp));
   };
   $('d-elimina').onclick = () => {
+    if (!soloOrg()) return;
     if (!corrente || !confirm('Eliminare ' + fmtTel(corrente) + ' dalla lista?')) return;
     modifica({ m: 'DELETE', p: 'ospiti/' + corrente });
     corrente = null; $('dlg').close('cancel');
@@ -785,7 +862,7 @@
   /* =====================================================================
      PREZZO, BACKUP, RESET
      ===================================================================== */
-  $('prezzo').addEventListener('change', () => { modifica({ m: 'PATCH', p: '', b: { prezzo: num($('prezzo').value) } }); toast('Prezzo aggiornato'); });
+  $('prezzo').addEventListener('change', () => { if (!soloOrg()) { $('prezzo').value = T.prezzo; return; } modifica({ m: 'PATCH', p: '', b: { prezzo: num($('prezzo').value) } }); toast('Prezzo aggiornato'); });
 
   function scarica(nome, contenuto, tipo) {
     const a = document.createElement('a');
@@ -793,7 +870,7 @@
     a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   $('btn-export-json').onclick = () => scarica('festa-backup.json', JSON.stringify({ prezzo: T.prezzo, ospiti: T.ospiti }, null, 1), 'application/json');
-  $('btn-import-json').onclick = () => $('file-json').click();
+  $('btn-import-json').onclick = () => { if (soloOrg()) $('file-json').click(); };
   $('file-json').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     try {
@@ -801,7 +878,8 @@
       if (s && Array.isArray(s.ospiti)) { const o = {}; for (const x of s.ospiti) { const { tel, ...r } = x; o[tel] = r; } s = { prezzo: s.prezzo, ospiti: o }; }
       if (!s || typeof s.ospiti !== 'object') throw 0;
       if (!confirm(`Sostituire la lista con quella del backup (${Object.keys(s.ospiti).length} persone)?` + (cfg ? '\nVale per tutti i telefoni collegati.' : ''))) return;
-      modifica({ m: 'PUT', p: '', b: { prezzo: s.prezzo ?? T.prezzo, ospiti: s.ospiti } });
+      if (!soloOrg()) return;
+      modifica({ m: 'PATCH', p: '', b: { prezzo: s.prezzo ?? T.prezzo, ospiti: s.ospiti } });
       toast('Backup caricato');
     } catch (err) { alert('File non valido'); }
   };
@@ -811,11 +889,14 @@
     for (const o of lista()) righe.push([q(o.tel), q(o.nome), perTipo(o, 'bonifico'), perTipo(o, 'contanti'), dovuto(o), resto(o), q(o.note)].join(';'));
     scarica('festa.csv', '\ufeff' + righe.join('\n'), 'text/csv');
     const pag = [['Data', 'Telefono', 'Nome', 'Importo', 'Tipo', 'Incassato da'].join(';')];
-    for (const o of lista()) for (const p of pagamenti(o))
-      pag.push([q(p.ts ? new Date(p.ts).toLocaleString('it-IT') : ''), q(o.tel), q(o.nome), p.importo, p.tipo, q(p.da)].join(';'));
+    pag[0] += ';Annullato da;Annullato il';
+    for (const o of lista()) for (const p of pagamenti(o, true))
+      pag.push([q(p.ts ? new Date(p.ts).toLocaleString('it-IT') : ''), q(o.tel), q(o.nome), p.importo, p.tipo, q(p.da),
+        q(p.annullato ? p.annullato.da : ''), q(p.annullato ? new Date(p.annullato.ts).toLocaleString('it-IT') : '')].join(';'));
     setTimeout(() => scarica('pagamenti.csv', '\ufeff' + pag.join('\n'), 'text/csv'), 300);
   };
   $('btn-reset').onclick = () => {
+    if (!soloOrg()) return;
     if (!confirm('Cancellare TUTTI gli ospiti?' + (cfg ? '\nAttenzione: spariscono da tutti i telefoni collegati!' : ''))) return;
     modifica({ m: 'PUT', p: 'ospiti', b: null });
     toast('Lista svuotata');

@@ -46,4 +46,13 @@ Se un telefono perde la connessione può continuare a lavorare: le modifiche par
 **Esporta Excel (CSV)** scarica due file: la lista delle persone con quanto hanno pagato,
 e l'elenco di tutti i pagamenti con chi li ha incassati.
 
-> Chiunque abbia il link può vedere e modificare tutto: mandalo solo alle persone di cui ti fidi.
+Un pagamento annullato non sparisce: resta nella cronologia barrato, con chi l'ha annullato e quando.
+
+## Organizzatore
+Chi crea la festa online è l'**organizzatore** e riceve un **PIN di 6 cifre** (visibile sempre in Gestione).
+Solo l'organizzatore può: cancellare tutta la lista, eliminare una persona, cambiare il prezzo, caricare un backup.
+Tutti gli altri possono aggiungere numeri, incassare, registrare bonifici e annullare pagamenti (che restano in cronologia).
+Per gestire la festa da un altro telefono: apri il link, vai in Gestione e inserisci il PIN.
+
+> Il blocco è dentro l'app: basta per evitare errori e pasticci, ma chi ha il link e sa programmare
+> potrebbe comunque modificare il database. Manda il link solo a persone di cui ti fidi.
