@@ -89,6 +89,10 @@
   .toast.azione { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(92vw, 420px); bottom: calc(20px + env(safe-area-inset-bottom)); }
   .toast button { flex: none; background: transparent; color: var(--accent); border: 1px solid currentColor; padding: 6px 12px; font-weight: 700; }
   button.rosso { background: var(--ko); border-color: var(--ko); color: #fff; font-weight: 600; }
+  .cliccabile { cursor: pointer; border-radius: 8px; }
+  .cliccabile:active { background: var(--border); }
+  .cliccabile > :last-child::after { content: ' ›'; color: var(--muted); font-weight: 400; }
+  #az-bottoni button { width: 100%; margin-top: 8px; text-align: left; }
   #chiedi-msg { white-space: pre-line; margin: 0 0 16px; font-size: 17px; }
 </style>
 </head>
@@ -134,6 +138,7 @@
     <h2>👥 Chi ha incassato</h2>
     <div class="card" id="r-persone"></div>
     <h2>🕒 Cronologia</h2>
+    <p class="muted" style="margin:0 0 4px">Tocca un evento per annullarlo, correggerlo o ripristinarlo.</p>
     <div class="card" id="r-ultimi"></div>
   </section>
 
@@ -247,6 +252,21 @@
     <button class="primary" style="width:100%;margin-top:10px">Entra</button>
   </form>
 </div>
+
+<dialog id="dlg-azioni">
+  <div id="az-titolo" style="font-size:18px;font-weight:700"></div>
+  <p id="az-desc" class="muted" style="margin:4px 0 8px;white-space:pre-line"></p>
+  <div id="az-corr" class="hidden">
+    <label for="az-importo">Importo corretto</label>
+    <div class="row">
+      <input id="az-importo" type="number" min="0" step="0.5" inputmode="decimal">
+      <select id="az-tipo"><option value="contanti">💶 Contanti</option><option value="bonifico">🏦 Bonifico</option></select>
+    </div>
+    <button id="az-salva" class="primary" style="width:100%;margin-top:8px">Salva correzione</button>
+  </div>
+  <div id="az-bottoni"></div>
+  <button id="az-chiudi" style="width:100%;margin-top:14px">Chiudi</button>
+</dialog>
 
 <dialog id="dlg-chiedi">
   <form method="dialog">
@@ -528,6 +548,30 @@
   const verbo = (p) => (p.importo < 0 ? 'restituito da ' : 'incassato da ');
   const quando = (ts) => (ts ? new Date(ts).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   function nuovoPagamento(importo, tipo) { return { importo, tipo, da: me(), ts: Date.now() }; }
+  function annullaPagamento(tel, p) {
+    if (p.vecchio) return modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { [p.vecchio]: 0 } });
+    const ev = { da: me(), ts: Date.now() };
+    modifica({ m: 'PATCH', p: `ospiti/${tel}/pagamenti/${p.id}`, b: { annullato: ev, [`storia/${idCasuale()}`]: { azione: 'annullato', ...ev } } });
+  }
+  function ripristinaPagamento(tel, p) {
+    const ev = { da: me(), ts: Date.now() };
+    modifica({ m: 'PATCH', p: `ospiti/${tel}/pagamenti/${p.id}`, b: { annullato: null, [`storia/${idCasuale()}`]: { azione: 'ripristinato', ...ev } } });
+  }
+  // la correzione sostituisce il pagamento: il vecchio resta (barrato) e quello nuovo tiene chi aveva incassato e l'orario
+  function correggiPagamento(tel, p, importo, tipo) {
+    const ts = Date.now(), id = idCasuale();
+    modifica({ m: 'PATCH', p: `ospiti/${tel}/pagamenti`, b: {
+      [`${p.id}/annullato`]: { da: me(), ts, motivo: 'corretto', nuovo: id },
+      [id]: { importo, tipo, da: p.da || '', ts: p.ts || ts, correzione: { di: p.id, prima: p.importo, tipoPrima: p.tipo, da: me(), ts } },
+    } });
+  }
+  // segna/toglie "guida", tenendo la traccia di ogni cambio; ritorna la funzione per annullare subito
+  function segnaGuida(tel, si) {
+    const prima = (T.ospiti[tel] && T.ospiti[tel].autista) || null, id = idCasuale();
+    const ev = { si, da: me(), ts: Date.now() };
+    modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { autista: ev, [`autistaStoria/${id}`]: ev } });
+    return () => modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { autista: prima, [`autistaStoria/${id}`]: null } });
+  }
   function registraPagamento(tel, importo, tipo) {
     const id = idCasuale();
     modifica({ m: 'PUT', p: `ospiti/${tel}/pagamenti/${id}`, b: nuovoPagamento(importo, tipo) });
@@ -702,27 +746,116 @@
     const eventi = [];
     for (const o of tutti) for (const p of pagamenti(o, true)) {
       if (p.ts) eventi.push({ ts: p.ts, p, o, tipo: 'pag' });
-      if (p.annullato) eventi.push({ ts: p.annullato.ts, p, o, tipo: 'ann' });
+      if (p.correzione) eventi.push({ ts: p.correzione.ts, p, o, tipo: 'corr' });
+      if (p.storia) for (const st of Object.values(p.storia)) eventi.push({ ts: st.ts, p, o, st, tipo: 'stor' });
+      else if (p.annullato && p.annullato.motivo !== 'corretto') eventi.push({ ts: p.annullato.ts, p, o, st: { azione: 'annullato', ...p.annullato }, tipo: 'stor' });
     }
-    for (const o of tutti) if (o.autista && o.autista.ts) eventi.push({ ts: o.autista.ts, o, tipo: 'auto' });
+    for (const o of tutti) {
+      if (o.autistaStoria) for (const a of Object.values(o.autistaStoria)) { if (a) eventi.push({ ts: a.ts, o, a, tipo: 'auto' }); }
+      else if (o.autista && o.autista.ts) eventi.push({ ts: o.autista.ts, o, a: o.autista, tipo: 'auto' });
+    }
     for (const c of Object.values(T.storicoPrezzi || {})) eventi.push({ ts: c.ts, c, tipo: 'prezzo' });
-    const ultimi = eventi.sort((a, b) => b.ts - a.ts).slice(0, 50);
-    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map(({ p, o, c, tipo }) => {
+    const ultimi = eventi.sort((a, b) => b.ts - a.ts).slice(0, 80);
+    eventiCronologia = ultimi;
+    $('r-ultimi').innerHTML = ultimi.length ? ultimi.map((ev, i) => rigaEvento(ev).replace('<div class="riga', `<div data-i="${i}" class="cliccabile riga`)).join('')
+      : '<p class="muted">Ancora nessun pagamento.</p>';
+  }
+  let eventiCronologia = [];
+  function rigaEvento({ p, o, c, st, a, tipo }) {
+    {
       if (tipo === 'prezzo') return `<div class="riga"><div>${c.campo === 'prezzoAutista' ? '🚗 Prezzo per chi guida' : '💶 Prezzo normale'} cambiato<br>
         <span class="muted">${quando(c.ts)} · da ${esc(c.chi || '?')}</span></div>
         <div><b>${c.prima != null ? eur(c.prima) : '—'} → ${c.dopo != null ? eur(c.dopo) : '—'}</b></div></div>`;
       const chi = esc(o.nome || fmtTel(o.tel)) + (o.nome ? ` <span class="muted">${esc(fmtTel(o.tel))}</span>` : '');
       if (tipo === 'auto') return `<div class="riga"><div>${chi}<br>
-        <span class="muted">${quando(o.autista.ts)} · ${o.autista.si ? 'segnato' : 'tolto'} da ${esc(o.autista.da || '?')}</span></div>
-        <div><b>🚗 ${o.autista.si ? 'guida' : 'non guida'}</b></div></div>`;
-      if (tipo === 'ann') return `<div class="riga annullato"><div>${chi}<br>
-        <span class="muted">${quando(p.annullato.ts)} · ❌ annullato da ${esc(p.annullato.da || '?')}</span></div>
+        <span class="muted">${quando(a.ts)} · ${a.si ? 'segnato' : 'tolto'} da ${esc(a.da || '?')}</span></div>
+        <div><b>🚗 ${a.si ? 'guida' : 'non guida'}</b></div></div>`;
+      if (tipo === 'stor') return `<div class="riga${st.azione === 'annullato' ? ' annullato' : ''}"><div>${chi}<br>
+        <span class="muted">${quando(st.ts)} · ${st.azione === 'annullato' ? '❌ annullato' : '↩️ ripristinato'} da ${esc(st.da || '?')}</span></div>
         <div><b>${iconaP(p)} ${eur(p.importo)}</b></div></div>`;
+      if (tipo === 'corr') return `<div class="riga"><div>${chi}<br>
+        <span class="muted">${quando(p.correzione.ts)} · ✏️ corretto da ${esc(p.correzione.da || '?')}</span></div>
+        <div><b>${eur(p.correzione.prima)} → ${iconaP(p)} ${eur(p.importo)}</b></div></div>`;
+      const dopo = !p.annullato ? '' : p.annullato.motivo === 'corretto' ? ' · poi corretto' : ' · poi annullato';
       return `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${chi}<br>
-        <span class="muted">${quando(p.ts)} · ${verbo(p)}${esc(p.da || '?')}${p.annullato ? ' · poi annullato' : ''}</span></div>
+        <span class="muted">${quando(p.ts)} · ${verbo(p)}${esc(p.da || '?')}${dopo}</span></div>
         <div><b>${iconaP(p)} ${eur(p.importo)}</b></div></div>`;
-    }).join('')
-      : '<p class="muted">Ancora nessun pagamento.</p>';
+    }
+  }
+
+  /* ---------- azioni dalla cronologia ---------- */
+  $('r-ultimi').addEventListener('click', (e) => {
+    const riga = e.target.closest('[data-i]'); if (!riga) return;
+    const ev = eventiCronologia[+riga.dataset.i]; if (ev) apriAzioni(ev);
+  });
+  $('az-chiudi').onclick = () => $('dlg-azioni').close();
+  function apriAzioni(ev) {
+    const d = $('dlg-azioni'), bott = [];
+    let titolo = '', desc = '';
+    const chiudi = () => d.close();
+    const scheda = (tel) => ({ txt: '👤 Apri la scheda della persona', fn: () => { chiudi(); apri(tel); } });
+    $('az-corr').classList.add('hidden');
+
+    if (ev.tipo === 'prezzo') {
+      const c = ev.c, campo = c.campo, etich = campo === 'prezzoAutista' ? 'il prezzo per chi guida' : 'il prezzo normale';
+      titolo = (campo === 'prezzoAutista' ? '🚗 Prezzo per chi guida' : '💶 Prezzo normale');
+      desc = `Cambiato da ${c.chi || '?'} · ${quando(c.ts)}\n${c.prima != null ? eur(c.prima) : '—'} → ${c.dopo != null ? eur(c.dopo) : '—'}\nOra è: ${T[campo] != null ? eur(T[campo]) : '—'}`;
+      if ((T[campo] ?? null) !== (c.prima ?? null) && !(campo === 'prezzo' && c.prima == null))
+        bott.push({ txt: `↩️ Riporta ${etich} a ${c.prima != null ? eur(c.prima) : '— (nessuno)'}`, fn: async () => { chiudi(); await impostaPrezzo(campo, c.prima ?? null, etich); } });
+    } else {
+      const tel = ev.o.tel, o = T.ospiti[tel];
+      if (!o) { toast('Questa persona non è più in lista'); return; }
+      titolo = (o.nome ? o.nome + ' · ' : '') + fmtTel(tel);
+      if (ev.tipo === 'auto') {
+        const ora = guida(o);
+        desc = `${ev.a.si ? 'Segnato che guida' : 'Tolto da chi guida'} da ${ev.a.da || '?'} · ${quando(ev.a.ts)}\nOra: ${ora ? 'guida 🚗' : 'non guida'}`;
+        bott.push({ txt: ora ? '🚗 Togli: non guida' : '🚗 Segna che guida', fn: () => {
+          chiudi();
+          toastAnnulla(ora ? 'Non guida più' : '🚗 Segnato che guida', segnaGuida(tel, !ora));
+        } });
+      } else {
+        // evento di un pagamento: riprendo il pagamento aggiornato
+        const p = pagamenti(o, true).find((x) => x.id === ev.p.id);
+        if (!p) { toast('Pagamento non trovato'); return; }
+        desc = `${iconaP(p)} ${eur(p.importo)} ${p.importo < 0 ? 'restituiti' : p.tipo} · ${verbo(p)}${p.da || '?'} · ${quando(p.ts)}`;
+        if (p.correzione) desc += `\n✏️ Corretto da ${p.correzione.da || '?'} (prima era ${eur(p.correzione.prima)})`;
+        if (p.annullato) desc += p.annullato.motivo === 'corretto'
+          ? `\n✏️ Sostituito da una correzione (${p.annullato.da || '?'}, ${quando(p.annullato.ts)})`
+          : `\n❌ Annullato da ${p.annullato.da || '?'} · ${quando(p.annullato.ts)}`;
+        if (!p.annullato) {
+          bott.push({ txt: '✏️ Correggi importo', fn: () => {
+            $('az-importo').value = Math.abs(p.importo); $('az-tipo').value = p.tipo === 'bonifico' ? 'bonifico' : 'contanti';
+            $('az-corr').classList.remove('hidden'); $('az-bottoni').innerHTML = '';
+            $('az-salva').onclick = () => {
+              let imp = num($('az-importo').value);
+              if (!imp) { $('az-importo').focus(); return; }
+              if (p.importo < 0) imp = -imp;            // una restituzione resta una restituzione
+              const tipo = $('az-tipo').value;
+              if (imp === p.importo && tipo === p.tipo) { chiudi(); return; }
+              correggiPagamento(tel, p, imp, tipo); chiudi();
+              toast(`✏️ Corretto: ${eur(p.importo)} → ${eur(imp)}`);
+            };
+            setTimeout(() => $('az-importo').focus(), 50);
+          } });
+          bott.push({ txt: '❌ Annulla pagamento', cls: 'danger', fn: async () => {
+            if (!await chiedi(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' (' + verbo(p) + p.da + ')' : ''}?\nResterà nella cronologia come annullato.`, { si: 'Annulla pagamento', no: 'Indietro', pericolo: true })) return;
+            annullaPagamento(tel, p); chiudi(); toast('Pagamento annullato');
+          } });
+        } else if (p.annullato.motivo !== 'corretto') {
+          bott.push({ txt: '↩️ Ripristina pagamento', fn: () => { ripristinaPagamento(tel, p); chiudi(); toast('Pagamento ripristinato'); } });
+        }
+      }
+      bott.push(scheda(tel));
+    }
+    $('az-titolo').textContent = titolo;
+    $('az-desc').textContent = desc;
+    $('az-bottoni').innerHTML = '';
+    for (const b of bott) {
+      const el = document.createElement('button'); el.type = 'button';
+      el.textContent = b.txt; if (b.cls) el.className = b.cls; el.onclick = b.fn;
+      $('az-bottoni').appendChild(el);
+    }
+    d.showModal();
   }
   $('q').addEventListener('input', render);
   $('filtro').addEventListener('change', render);
@@ -738,11 +871,9 @@
       const c = credito(o);
       toastAnnulla(`↩️ Restituiti ${eur(c)} a ${o.nome || fmtTel(tel)}`, registraPagamento(tel, -c, 'contanti'));
     } else if (btn.dataset.act === 'autista') {
-      const si = !guida(o), prima = T.ospiti[tel].autista || null;
-      modifica({ m: 'PATCH', p: 'ospiti/' + tel, b: { autista: { si, da: me(), ts: Date.now() } } });
+      const si = !guida(o), annulla = segnaGuida(tel, si);
       const n = { ...T.ospiti[tel], tel };
-      toastAnnulla(si ? (credito(n) > 0 ? '🚗 Guida: va restituito ' + eur(credito(n)) : '🚗 Guida: deve ' + eur(resto(n))) : 'Non guida più: deve ' + eur(resto(n)),
-        () => modifica({ m: 'PUT', p: `ospiti/${tel}/autista`, b: prima }));
+      toastAnnulla(si ? (credito(n) > 0 ? '🚗 Guida: va restituito ' + eur(credito(n)) : '🚗 Guida: deve ' + eur(resto(n))) : 'Non guida più: deve ' + eur(resto(n)), annulla);
     } else apri(tel);
   });
   $('btn-nuovo-ingresso').onclick = () => {
@@ -787,7 +918,8 @@
     const ps = pagamenti(o, true);
     $('d-pagamenti').innerHTML = ps.length ? ps.map((p) => `<div class="riga${p.annullato ? ' annullato' : ''}"><div>${iconaP(p)} <b>${eur(p.importo)}</b> ${p.importo < 0 ? 'restituiti' : p.tipo}<br>
         <span class="muted">${p.da ? verbo(p) + esc(p.da) : 'registrato con la versione precedente'}${p.ts ? ' · ' + quando(p.ts) : ''}
-        ${p.annullato ? `<br>❌ annullato da ${esc(p.annullato.da || '?')} · ${quando(p.annullato.ts)}` : ''}</span></div>
+        ${p.correzione ? `<br>✏️ corretto da ${esc(p.correzione.da || '?')} (era ${eur(p.correzione.prima)})` : ''}
+        ${p.annullato ? `<br>${p.annullato.motivo === 'corretto' ? '✏️ sostituito da una correzione' : '❌ annullato'} da ${esc(p.annullato.da || '?')} · ${quando(p.annullato.ts)}` : ''}</span></div>
         ${p.annullato ? '' : `<button type="button" class="x danger" data-id="${esc(p.id)}" title="Annulla questo pagamento">✕</button>`}</div>`).join('')
       : '<p class="muted" style="margin:4px 0">Nessun pagamento.</p>';
   }
@@ -795,8 +927,7 @@
     const b = e.target.closest('button[data-id]'); if (!b || !corrente) return;
     const p = pagamenti(T.ospiti[corrente]).find((x) => x.id === b.dataset.id); if (!p) return;
     if (!await chiedi(`Annullare il pagamento di ${eur(p.importo)}${p.da ? ' incassato da ' + p.da : ''}?\nResterà nella cronologia come annullato.`, { si: 'Annulla pagamento', no: 'Indietro', pericolo: true })) return;
-    if (p.vecchio) modifica({ m: 'PATCH', p: 'ospiti/' + corrente, b: { [p.vecchio]: 0 } });
-    else modifica({ m: 'PATCH', p: `ospiti/${corrente}/pagamenti/${p.id}`, b: { annullato: { da: me(), ts: Date.now() } } });
+    annullaPagamento(corrente, p);
     $('d-importo').value = resto({ ...T.ospiti[corrente], tel: corrente }) || '';
     toast('Pagamento annullato');
   });
@@ -1049,11 +1180,14 @@
     const prima = T[campo] ?? null;
     if (campo === 'prezzo' && dopo == null) { input.value = T.prezzo; return; }
     if (dopo === prima) return;
-    if (!await chiedi(`Cambiare ${etichetta} da ${prima != null ? eur(prima) : '—'} a ${dopo != null ? eur(dopo) : '—'}?\nVale per tutti, anche per chi ha già pagato.`)) {
-      input.value = prima ?? ''; return;
-    }
+    if (!await impostaPrezzo(campo, dopo, etichetta)) input.value = prima ?? '';
+  }
+  async function impostaPrezzo(campo, dopo, etichetta) {
+    const prima = T[campo] ?? null;
+    if (!await chiedi(`Cambiare ${etichetta} da ${prima != null ? eur(prima) : '—'} a ${dopo != null ? eur(dopo) : '—'}?\nVale per tutti, anche per chi ha già pagato.`)) return false;
     modifica({ m: 'PATCH', p: '', b: { [campo]: dopo, [`storicoPrezzi/${idCasuale()}`]: { campo, prima, dopo, chi: me(), ts: Date.now() } } });
     toast('Prezzo aggiornato');
+    return true;
   }
   $('prezzo').addEventListener('change', () => cambiaPrezzo('prezzo', $('prezzo'), 'il prezzo normale'));
   $('prezzo-autista').addEventListener('change', () => cambiaPrezzo('prezzoAutista', $('prezzo-autista'), 'il prezzo per chi guida'));

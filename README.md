@@ -58,6 +58,10 @@ e il prezzo da pagare si abbassa subito. Se aveva già pagato il prezzo pieno co
 
 Tutti possono cambiare i prezzi: ogni modifica chiede conferma e finisce in cronologia (chi, quando, da quanto a quanto).
 
+Nella **cronologia** ogni evento si può toccare: un pagamento si può **correggere** (importo o contanti/bonifico),
+**annullare** o, se era stato annullato, **ripristinare**; si può togliere o rimettere "guida" e riportare un prezzo
+al valore precedente. Ogni correzione resta in cronologia con chi l'ha fatta e quando.
+
 Un pagamento annullato non sparisce: resta nella cronologia barrato, con chi l'ha annullato e quando.
 
 ## Organizzatore
