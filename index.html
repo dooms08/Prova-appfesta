@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111827">
 <title>Cassa Festa</title>
+<meta name="versione" content="2026-11-30.1">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -89,6 +90,8 @@
   .toast.azione { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(92vw, 420px); bottom: calc(20px + env(safe-area-inset-bottom)); }
   .toast button { flex: none; background: transparent; color: var(--accent); border: 1px solid currentColor; padding: 6px 12px; font-weight: 700; }
   button.rosso { background: var(--ko); border-color: var(--ko); color: #fff; font-weight: 600; }
+  #aggiorna { background: var(--accent); color: #fff; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; }
+  #aggiorna button { background: #fff; color: var(--accent); border: none; font-weight: 700; flex: none; }
   .cliccabile { cursor: pointer; border-radius: 8px; }
   .cliccabile:active { background: var(--border); }
   .cliccabile > :last-child::after { content: ' ›'; color: var(--muted); font-weight: 400; }
@@ -109,6 +112,7 @@
   </div>
 </header>
 
+<div id="aggiorna" class="hidden"><span>🔄 C'è una nuova versione dell'app</span><button id="btn-aggiorna">Aggiorna</button></div>
 <main>
   <!-- ===================== INGRESSO ===================== -->
   <section id="v-ingresso">
@@ -211,6 +215,7 @@
     </div>
     <input id="file-json" type="file" accept=".json,application/json" class="hidden">
 
+    <p class="muted" id="versione-app" style="margin-top:22px"></p>
     <h2>Zona pericolosa</h2>
     <p class="muted solo-org-nota hidden">🔒 Solo l'organizzatore può cancellare la lista, eliminare persone e caricare un backup.</p>
     <button id="btn-reset" class="danger solo-org" style="width:100%">Cancella tutti gli ospiti</button>
@@ -374,6 +379,13 @@
         const op = Q[0];
         const r = await fetch(url(op.p), { method: op.m, body: op.m === 'DELETE' ? undefined : JSON.stringify(op.b) });
         if (r.status === 401 || r.status === 403) { erroreSync = 'accesso negato: controlla le regole del database'; break; }
+        if (r.status >= 400 && r.status < 500) {
+          // il database ha rifiutato questa modifica: la scarto invece di bloccare tutte le altre
+          console.error('modifica rifiutata', r.status, op);
+          Q.shift(); persist(); derive(); render();
+          toast('⚠️ Una modifica non è stata accettata dal database');
+          continue;
+        }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         // la modifica ora è sul server: la applico alla copia del server
         // (lo streaming la rimanderà comunque, è innocuo)
@@ -1229,6 +1241,21 @@
     modifica({ m: 'PUT', p: 'ospiti', b: null });
     toast('Lista svuotata');
   };
+
+  /* ---------- aggiornamenti dell'app ---------- */
+  const VERSIONE = document.querySelector('meta[name=versione]').content;
+  $('versione-app').textContent = 'Versione app: ' + VERSIONE;
+  async function controllaVersione() {
+    try {
+      const r = await fetch(location.pathname + '?controllo=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/<meta name="versione" content="([^"]+)"/);
+      if (m && m[1] !== VERSIONE) $('aggiorna').classList.remove('hidden');
+    } catch (e) {}
+  }
+  $('btn-aggiorna').onclick = () => location.reload();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') controllaVersione(); });
+  setInterval(controllaVersione, 5 * 60 * 1000);
+  setTimeout(controllaVersione, 3000);
 
   /* ===================================================================== */
   derive();
